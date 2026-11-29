@@ -1870,7 +1870,7 @@ async function wachhundMelden(bestellungen, { anbieter = 'Stripe' } = {}) {
 // Beim Livegang den Tag eintragen, z. B. '2026-12-01T00:00:00+01:00'.
 // Sonst rutschen alle alten liegengebliebenen `pending` beim ersten Lauf auf
 // einmal in die Berichte.
-const AUTO_ANNAHME_AB = null;
+const AUTO_ANNAHME_AB = '2026-11-29T00:00:00+01:00';
 
 const autoAnnahmeSpeicher = {
   finde: (filter, { limit }) =>
@@ -2222,13 +2222,18 @@ async function monatsberichtVersenden(refDate, { nur, manuell = false } = {}) {
   return { monat, vonBis, anzahl: orders.length, monatsPdf, csv, csvName, versandt };
 }
 
+// Abed, 29.11.2026: Der automatische Monatsbericht geht vorerst nur an OWNER_EMAIL.
+// An Laden und Inhaber gibt Abed ihn selbst weiter. Auf true stellen, wenn der Server ihn
+// wieder von selbst an RESTAURANT_EMAIL und INHABER_EMAIL (mit INHABER_CC) schicken soll.
+// Der manuelle Endpunkt /api/admin/send-monthly bleibt davon unberuehrt.
+const MONATSBERICHT_AUTO_AN_LADEN = false;
 cron.schedule('0 22 * * *', async () => {
   const now = new Date();
   const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
   if (tomorrow.getDate() !== 1) return; // nur am letzten Tag des Monats
 
   try {
-    const r = await monatsberichtVersenden(now);
+    const r = await monatsberichtVersenden(now, MONATSBERICHT_AUTO_AN_LADEN ? {} : { nur: 'owner' });
     console.log(`📅 Monatsbericht ${r.monat} an: ` + (r.versandt.join(', ') || 'NIEMANDEN'));
   } catch(e) { console.error('Monatsbericht Fehler:', e); }
 });
