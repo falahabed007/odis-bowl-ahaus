@@ -1072,14 +1072,18 @@ button, input, select, textarea { font-family: inherit; }
     font-size: 14px !important; font-weight: 500 !important; letter-spacing: 0 !important; line-height: 1.35;
 }
 #odisbowl-closed-banner.odis-status-neutral,
-#odisbowl-closed-banner.odis-status-vorbestellung { background: #fdf2e6 !important; border-bottom-color: rgba(238, 138, 52, .45); }
+#odisbowl-closed-banner.odis-status-vorbestellung,
+#odisbowl-closed-banner.odis-status-lieferung-aus,
+#odisbowl-closed-banner.odis-status-abholung-aus { background: #fdf2e6 !important; border-bottom-color: rgba(238, 138, 52, .45); }
 #odisbowl-closed-banner a { color: var(--o-gruen); font-weight: 600; text-decoration: none; border-bottom: 1px solid currentColor; white-space: nowrap; margin-left: .35rem; }
 .odis-zu-punkt {
     flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--odis-rot);
     box-shadow: 0 0 0 4px rgba(192, 53, 43, .16);
 }
 .odis-status-neutral .odis-zu-punkt,
-.odis-status-vorbestellung .odis-zu-punkt { background: var(--o-orange); box-shadow: 0 0 0 4px rgba(238, 138, 52, .22); }
+.odis-status-vorbestellung .odis-zu-punkt,
+.odis-status-lieferung-aus .odis-zu-punkt,
+.odis-status-abholung-aus .odis-zu-punkt { background: var(--o-orange); box-shadow: 0 0 0 4px rgba(238, 138, 52, .22); }
 body:has(#odisbowl-closed-banner) .cat-nav-wrap { top: calc(var(--o-kopf-h) + 52px); }
 #odisbowl-closed-toast, #odisbowl-so-toast {
     background: var(--odis-schrift) !important; color: #fff !important;
@@ -2171,6 +2175,12 @@ let currentSelection = 'pickup';
 let LIEFERGEBIET = null;
 // Meldet der Server (alter Stand, Rueckbau) nurAbholung: true, gibt es keine Lieferung.
 let LIEFERUNG_MOEGLICH = true;
+// Schalter an der Sunmi-Kasse (wie ATAS): Lieferung bzw. Abholung von Hand aus.
+// Kommen mit /api/status (syncWithBackend, jede Minute). Fehlt das Feld (alter
+// Server), gilt die Art als an.
+let LIEFERUNG_AN = true;
+let ABHOLUNG_AN = true;
+const lieferungWaehlbar = () => LIEFERUNG_MOEGLICH && LIEFERUNG_AN;
 fetch('liefergebiet.json')
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
@@ -2241,17 +2251,23 @@ function zeigeAuswahl() {
         const el = document.getElementById(id);
         if (!el) return;
         el.setAttribute('aria-pressed', String(currentSelection === wert));
-        if (wert === 'delivery') el.disabled = !LIEFERUNG_MOEGLICH;
+        el.disabled = wert === 'delivery' ? !lieferungWaehlbar() : !ABHOLUNG_AN;
     });
     const hindernis = lieferHindernis();
     const weiter = document.getElementById('mobileCartCheckoutBtn');
     if (weiter) weiter.classList.toggle('gesperrt', Boolean(hindernis));
+    // Nur eine Art an der Kasse aus: unter dem Umschalter sagen, warum der Knopf
+    // gesperrt ist. Beide aus: das sagt schon der Hinweis oben auf der Seite.
+    const schalterSatz = !LIEFERUNG_AN && ABHOLUNG_AN
+        ? 'Lieferung ist gerade nicht möglich – Abholung geht wie gewohnt.'
+        : !ABHOLUNG_AN && lieferungWaehlbar() ? 'Abholung ist gerade nicht möglich – wir&nbsp;liefern.' : '';
     ['liefer-hinweis-seite', 'liefer-hinweis-mobil'].forEach(id => {
         const hinweis = document.getElementById(id);
         if (!hinweis) return;
         const lief = currentSelection === 'delivery';
-        hinweis.hidden = !lief && !hindernis;
-        hinweis.innerHTML = (lief
+        hinweis.hidden = !lief && !hindernis && !schalterSatz;
+        hinweis.innerHTML = (schalterSatz ? `<p class="liefer-warnung">${schalterSatz}</p>` : '')
+            + (lief
             ? `<p>Lieferung bis ${kmText(lieferGrenzeKm())} km Fahrstrecke – Gebühr und Mindestbestellwert je nach Entfernung:</p>`
               + zonenListeHtml()
             : '')
@@ -2266,11 +2282,34 @@ function lieferAnzeigenAuffrischen() {
     if (typeof updateSummary === 'function') updateSummary();
 }
 
+// Gewünschte Art, wenn sie an ist - sonst die andere. Sind beide aus, bleibt
+// es bei der Abholung (dann ist ohnehin nichts bestellbar).
 function selectOption(option) {
-    currentSelection = option === 'delivery' && LIEFERUNG_MOEGLICH ? 'delivery' : 'pickup';
+    const lieferung = option === 'delivery' ? lieferungWaehlbar() : !ABHOLUNG_AN && lieferungWaehlbar();
+    currentSelection = lieferung ? 'delivery' : 'pickup';
     lieferAnzeigenAuffrischen();
     // Abholung und Lieferung haben verschiedene Zeiten (45 statt 30 Minuten Vorlauf)
     if (typeof wannLaden === 'function' && wannKasseOffen()) wannLaden();
+}
+
+// Stand der Schalter aus /api/status (syncWithBackend). Steht der Gast auf einer
+// Art, die gerade ausgeht, wird auf die andere umgestellt - wichtig, weil
+// Abholung voreingestellt ist.
+function schalterUebernehmen(lieferung, abholung) {
+    const lieferungAn = lieferung !== false;
+    const abholungAn = abholung !== false;
+    const geaendert = lieferungAn !== LIEFERUNG_AN || abholungAn !== ABHOLUNG_AN;
+    LIEFERUNG_AN = lieferungAn;
+    ABHOLUNG_AN = abholungAn;
+    // Kasse offen: nicht still umstellen - Titel, Adressfelder und Barzahlungstext
+    // stuenden sonst noch auf der alten Art. Die Zeitwahl holt den Zustand neu und
+    // sperrt das Absenden mit dem passenden Satz vom Server.
+    if (typeof wannKasseOffen === 'function' && wannKasseOffen()) {
+        if (geaendert) { zeigeAuswahl(); wannLaden(); }
+        return;
+    }
+    const erlaubt = currentSelection === 'delivery' ? lieferungWaehlbar() : ABHOLUNG_AN || !lieferungWaehlbar();
+    if (geaendert || !erlaubt) selectOption(currentSelection);
 }
 document.addEventListener('DOMContentLoaded', zeigeAuswahl);
 </script>
@@ -5829,7 +5868,8 @@ body.modal-open {
 (function() {
 
   /* ── 1. Banner einblenden ─────────────────────────────────── */
-  function showClosedBanner(mode) {
+  // zusatz: ein Satz zu den Schaltern der Kasse, angehängt an den Vorbestell-Hinweis
+  function showClosedBanner(mode, zusatz) {
     if (document.getElementById('odisbowl-closed-banner')) {
       document.getElementById('odisbowl-closed-banner').remove();
     }
@@ -5851,7 +5891,17 @@ body.modal-open {
       ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Wir arbeiten gerade an unserem Online-Bestellsystem – schau bald wieder vorbei!</span>'
       : mode === 'vorbestellung'
       // Nur wegen der Uhrzeit zu: Hinweis oben, aber nichts gesperrt (Abed, 19.11.2026)
-      ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Wir haben gerade geschlossen – du kannst trotzdem alles auswählen und vorbestellen.<a href="#info">Öffnungszeiten</a></span>'
+      // Mit Satz zu den Schaltern kürzer und ohne Link: Das Banner ist fest 52 px
+      // hoch und hat am Handy nur Platz für zwei Zeilen.
+      ? (zusatz
+        ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Wir haben gerade geschlossen – du kannst vorbestellen. ' + zusatz + '</span>'
+        : '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Wir haben gerade geschlossen – du kannst trotzdem alles auswählen und vorbestellen.<a href="#info">Öffnungszeiten</a></span>')
+      // Eine Art an der Kasse aus: Hinweis oben, damit Gäste am Handy es nicht erst
+      // im Warenkorb merken. Gesperrt wird hier nichts.
+      : mode === 'lieferung-aus'
+      ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Wir liefern gerade nicht – Abholung geht wie gewohnt.</span>'
+      : mode === 'abholung-aus'
+      ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Abholung ist gerade nicht möglich – wir liefern.</span>'
       : mode === 'manuell'
       // Laden hat an der Kasse von Hand geschlossen (z. B. Urlaub): auch keine Vorbestellung
       ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Online-Bestellungen sind gerade nicht möglich.</span>'
@@ -5978,6 +6028,14 @@ body.modal-open {
       const statusData = await statusRes.json();
       const mode       = statusData.mode || (statusData.isOpen ? 'online' : 'geschlossen');
       window.ODIS_STATUS = statusData;
+      // Schalter der Kasse (Lieferung/Abholung aus). Fehlt ein Feld (alter Server): an.
+      const lieferungAn = statusData.lieferung !== false;
+      const abholungAn  = statusData.abholung !== false;
+      if (typeof schalterUebernehmen === 'function') schalterUebernehmen(lieferungAn, abholungAn);
+      const schalterArt  = !lieferungAn && abholungAn ? 'lieferung-aus'
+                         : lieferungAn && !abholungAn ? 'abholung-aus' : '';
+      const schalterSatz = schalterArt === 'lieferung-aus' ? 'Lieferung ist gerade nicht möglich.'
+                         : schalterArt === 'abholung-aus' ? 'Abholung ist gerade nicht möglich.' : '';
 
       // Vorbestellung (19.11.2026): Ist der Laden nur wegen der Uhrzeit zu, meldet der
       // Server bestellbar: true - dann steht oben der Hinweis "geschlossen, du kannst
@@ -5985,14 +6043,18 @@ body.modal-open {
       // Ein Server ohne dieses Feld: Verhalten wie bisher.
       const neu = typeof statusData.bestellbar === 'boolean';
       if (neu && statusData.bestellbar && mode !== 'online') {
-        showClosedBanner('vorbestellung');
+        showClosedBanner('vorbestellung', schalterSatz);
       } else if (neu ? statusData.bestellbar : mode === 'online') {
-        hideClosedBanner();
+        if (schalterArt) showClosedBanner(schalterArt);
+        else hideClosedBanner();
       } else if (mode === 'neutral') {
         showClosedBanner('neutral');
         blockPopups('neutral');
       } else {
-        const art = neu && statusData.manuell ? 'manuell' : 'geschlossen';
+        // Beide Schalter aus wirkt wie von Hand geschlossen (sonst stuende hier
+        // "Das Restaurant ist aktuell geschlossen", obwohl es offen ist)
+        const beideAus = !lieferungAn && !abholungAn;
+        const art = neu && (statusData.manuell || beideAus) ? 'manuell' : 'geschlossen';
         showClosedBanner(art);
         blockPopups(art);
       }

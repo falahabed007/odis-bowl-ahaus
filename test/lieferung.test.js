@@ -239,3 +239,24 @@ test('server.js prüft in allen öffentlichen Bestellwegen und meldet Lieferung 
   assert.match(src, /nurAbholung: false,/);
   assert.doesNotMatch(src, /NUR_ABHOLUNG\b/);
 });
+
+test('server.js: Schalter der Kasse - beide Admin-Routen liefern schalterStand, Zeit vor Mindestbestellwert', () => {
+  const src = fs.readFileSync(path.join(WURZEL, 'server.js'), 'utf8');
+  const route = (kopf) => {
+    const a = src.indexOf(kopf);
+    assert.ok(a > 0, kopf);
+    return src.slice(a, src.indexOf('\napp.', a + 10));
+  };
+  for (const kopf of ["app.get('/api/admin/status'", "app.patch('/api/admin/status'"]) {
+    assert.match(route(kopf), /\.\.\.Vorbestellung\.schalterStand\(s\)/, kopf);
+  }
+  // Ein reiner Schalter-Aufruf (ohne mode) darf isOpen nicht anfassen
+  assert.match(route("app.patch('/api/admin/status'"), /if \(update\.mode !== undefined\) update\.isOpen/);
+  // „Wir liefern gerade nicht“ kommt vor der Meldung zum Mindestbestellwert
+  for (const r of ['/api/orders', '/api/create-stripe-checkout', '/api/create-paypal-order']) {
+    const teil = route(`app.post('${r}'`);
+    const zeit = teil.indexOf('await bestellzeitPruefen(req, res)');
+    assert.ok(zeit > 0, r);
+    assert.ok(zeit < teil.indexOf('if (lieferungAbgelehnt(req, res)) return;'), r);
+  }
+});

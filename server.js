@@ -243,7 +243,15 @@ const settingsSchema = new mongoose.Schema({
   mode:           { type: String, default: 'online', enum: ['online','geschlossen','neutral'] },
   manualOverride: { type: Boolean, default: false },
   // Rückwärtskompatibilität
-  isOpen:         { type: Boolean, default: true }
+  isOpen:         { type: Boolean, default: true },
+  // Schalter für Lieferung und Abholung, von Hand an der Sunmi-Kasse. Feldnamen wie
+  // bei ATAS und Ararat: Die Kassen-App erkennt die Schalter allein daran, dass
+  // /api/admin/status deliveryEnabled und pickupEnabled mitliefert. Ausgewertet
+  // wird in vorbestellung.js (schalterStand, bestellZustand).
+  deliveryEnabled:     { type: Boolean, default: true },  // false = keine Lieferung, auch keine Vorbestellung
+  // Befristete Pause, läuft von selbst ab: ausgewertet beim Lesen, kein Cron nötig
+  deliveryPausedUntil: { type: Date, default: null },
+  pickupEnabled:       { type: Boolean, default: true },  // false = keine Abholung
 });
 const Settings = mongoose.model('Settings', settingsSchema);
 
@@ -518,13 +526,16 @@ app.get('/api/config', async (req, res) => {
 // ── Restaurant Status (öffentlich) ───────────────────────────────
 // mode/isOpen wie bisher (gespeicherter Wert). Neu: bestellbar und vorbestellung -
 // die Seite zeigt den Geschlossen-Banner nur, wenn auch keine Vorbestellung geht.
+// lieferung/abholung: die Schalter der Kasse - die Seite sperrt danach den Umschalter.
 app.get('/api/status', async (req, res) => {
   const z = await bestellZustandLesen(new Date());
+  const zustand = { bestellbar: z.bestellbar, vorbestellung: z.vorbestellung, manuell: z.manuell,
+                    lieferung: z.lieferung, abholung: z.abholung };
   try {
     const s = await Settings.findById('restaurant');
     const mode = s ? (s.mode || (s.isOpen ? 'online' : 'geschlossen')) : 'online';
-    res.json({ mode, isOpen: mode === 'online', bestellbar: z.bestellbar, vorbestellung: z.vorbestellung, manuell: z.manuell });
-  } catch(e) { res.json({ mode: 'online', isOpen: true, bestellbar: z.bestellbar, vorbestellung: z.vorbestellung, manuell: z.manuell }); }
+    res.json({ mode, isOpen: mode === 'online', ...zustand });
+  } catch(e) { res.json({ mode: 'online', isOpen: true, ...zustand }); }
 });
 
 // ── Wählbare Zeiten für Vorbestellungen (öffentlich) ─────────────
@@ -547,19 +558,36 @@ app.get('/api/zeiten', async (req, res) => {
 // ── Restaurant Status (Admin) ─────────────────────────────────────
 app.patch('/api/admin/status', auth, async (req, res) => {
   try {
-    const { mode, manualOverride } = req.body;
+    const { mode, manualOverride, deliveryEnabled, deliveryPauseMinutes, pickupEnabled } = req.body;
     const update = {};
     if (mode !== undefined)           update.mode           = mode;
     if (manualOverride !== undefined) update.manualOverride = manualOverride;
+    // Schalter der Kasse (wie ATAS): {"deliveryEnabled":false} bzw. {"pickupEnabled":false}
+    if (deliveryEnabled !== undefined) {
+      update.deliveryEnabled = deliveryEnabled === true;
+      // Wer die Lieferung ausdrücklich wieder einschaltet, will keine Restpause mehr.
+      if (deliveryEnabled === true) update.deliveryPausedUntil = null;
+    }
+    // Befristete Pause: Minuten > 0 setzt sie, 0 (oder null) beendet sie sofort.
+    if (deliveryPauseMinutes !== undefined) {
+      const min = Number(deliveryPauseMinutes);
+      if (!Number.isFinite(min) || min < 0 || min > 1440) {
+        return res.status(400).json({ message: 'deliveryPauseMinutes muss zwischen 0 und 1440 liegen' });
+      }
+      update.deliveryPausedUntil = min > 0 ? new Date(Date.now() + min * 60000) : null;
+    }
+    if (pickupEnabled !== undefined) update.pickupEnabled = pickupEnabled === true;
     // Auto-Modus: sofort berechnen wenn manualOverride auf false gesetzt wird
     if (manualOverride === false && mode === undefined) {
       update.mode = calcAutoMode();
     }
-    update.isOpen = (update.mode || mode) === 'online';
+    // Nur wenn sich der Modus ändert: Ein reiner Liefer- oder Abholschalter kommt
+    // ohne mode und hätte isOpen sonst auf false gesetzt.
+    if (update.mode !== undefined) update.isOpen = update.mode === 'online';
     const s = await Settings.findByIdAndUpdate('restaurant', update, { upsert: true, new: true });
     const icons = { online:'✅ ONLINE', geschlossen:'❌ GESCHLOSSEN', neutral:'⚪ NEUTRAL' };
     console.log(`🏪 Restaurant: ${icons[s.mode]} | Manuell: ${s.manualOverride}`);
-    res.json({ mode: s.mode, manualOverride: s.manualOverride, isOpen: s.isOpen });
+    res.json({ mode: s.mode, manualOverride: s.manualOverride, isOpen: s.isOpen, ...Vorbestellung.schalterStand(s) });
   } catch(e) { res.status(500).json({ message: 'Fehler' }); }
 });
 
@@ -568,7 +596,8 @@ app.get('/api/admin/status', auth, async (req, res) => {
   try {
     const s = await Settings.findById('restaurant');
     const mode = s ? (s.mode || (s.isOpen ? 'online' : 'geschlossen')) : 'online';
-    res.json({ mode, manualOverride: s ? s.manualOverride : false, isOpen: mode === 'online' });
+    // Mit deliveryEnabled/pickupEnabled zeigt die Kassen-App ihre beiden Schalter
+    res.json({ mode, manualOverride: s ? s.manualOverride : false, isOpen: mode === 'online', ...Vorbestellung.schalterStand(s) });
   } catch(e) { res.status(500).json({ mode: 'online', manualOverride: false }); }
 });
 
@@ -734,6 +763,10 @@ async function stripeGebuehrNachlesen(order) {
 // mehr – siehe bestellung.js.
 app.post('/api/orders', async (req, res) => {
   try {
+    // Zuerst Zeit und Schalter der Kasse: „wir liefern gerade nicht“ soll vor dem
+    // Mindestbestellwert kommen. bestellzeitPruefen liest req.body nur.
+    const zeit = await bestellzeitPruefen(req, res);   // Laden zu → nur mit gültiger Wunschzeit
+    if (!zeit) return;
     if (lieferungAbgelehnt(req, res)) return;   // Liefergebiet, Mindestbestellwert je Zone, Açaí nur im Laden
     // Erst danach: lieferungAbgelehnt setzt deliveryFee (und die Lieferadresse) in req.body selbst.
     const auswahl = webBestellungAusRequest(req.body);
@@ -741,8 +774,6 @@ app.post('/api/orders', async (req, res) => {
     // Felder der automatischen Annahme setzt nur der Server (auto-annahme.js)
     delete auswahl.felder.autoAngenommenAm;
     delete auswahl.felder.ladenBestaetigtAm;
-    const zeit = await bestellzeitPruefen(req, res);   // Laden zu → nur mit gültiger Wunschzeit
-    if (!zeit) return;
 
     // userId aus Kunden-JWT extrahieren falls vorhanden (Gastbestellung bleibt möglich)
     let userId = null;
@@ -816,9 +847,10 @@ app.post('/api/create-stripe-checkout', async (req, res) => {
   try {
     const konto = await direktKontoFuerCheckout();
     if (!konto) return res.status(503).json({ message: ONLINE_ZAHLUNG_AUS, onlineZahlung: false });
-    if (lieferungAbgelehnt(req, res)) return;   // Liefergebiet, Mindestbestellwert je Zone, Açaí nur im Laden
+    // Zeit und Schalter der Kasse vor dem Mindestbestellwert (wie /api/orders)
     const zeit = await bestellzeitPruefen(req, res);   // Laden zu → nur mit gültiger Wunschzeit
     if (!zeit) return;
+    if (lieferungAbgelehnt(req, res)) return;   // Liefergebiet, Mindestbestellwert je Zone, Açaí nur im Laden
     const { items, subtotal, deliveryFee, serviceFee, customer, mode } = req.body;
     const { note, wunschzeit, vorbestellung } = zeit;
     const orderNum = await getNextOrderNum();
@@ -1007,9 +1039,10 @@ const LADEN_NAME = 'Odi’s Bowl Ahaus';
 app.post('/api/create-paypal-order', async (req, res) => {
   try {
     if (!(await paypalBereit())) return res.status(503).json({ message: PAYPAL_AUS, paypal: false });
-    if (lieferungAbgelehnt(req, res)) return;   // Liefergebiet, Mindestbestellwert je Zone, Açaí nur im Laden
+    // Zeit und Schalter der Kasse vor dem Mindestbestellwert (wie /api/orders)
     const zeit = await bestellzeitPruefen(req, res);   // Laden zu → nur mit gültiger Wunschzeit
     if (!zeit) return;
+    if (lieferungAbgelehnt(req, res)) return;   // Liefergebiet, Mindestbestellwert je Zone, Açaí nur im Laden
     const { items, subtotal, deliveryFee, serviceFee, customer, mode } = req.body;
     const { note, wunschzeit, vorbestellung } = zeit;
 

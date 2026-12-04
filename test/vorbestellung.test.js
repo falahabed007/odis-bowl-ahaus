@@ -18,7 +18,7 @@ const body = extra => ({ mode: 'abholung', payment: 'bar', note: '', ...extra })
 test('Zustand ohne Settings-Eintrag: Modus aus der Uhrzeit', () => {
   assert.deepEqual(zustand(null, SIEBEN_UHR), {
     modus: 'geschlossen', manuell: false, jetztOffen: false, bestellbar: true,
-    sofort: false, vorbestellung: true, hinweis: V.TEXT.zuUhrzeit });
+    sofort: false, vorbestellung: true, hinweis: V.TEXT.zuUhrzeit, lieferung: true, abholung: true });
   const z = zustand(null, MITTAG);
   assert.equal(z.modus, 'online');
   assert.equal(z.sofort, true);
@@ -127,6 +127,118 @@ test('zeitenAntwort: Tage nur, wenn vorbestellt werden kann', () => {
   assert.equal(a.bestellbar, false);
   assert.deepEqual(a.tage, []);
   assert.ok(a.hinweis);
+});
+
+// ── Schalter an der Kasse: Lieferung aus, Abholung aus (wie ATAS) ──
+const LIEFERUNG_AUS = { mode: 'online', manualOverride: false, deliveryEnabled: false, pickupEnabled: true };
+const ABHOLUNG_AUS  = { mode: 'online', manualOverride: false, deliveryEnabled: true, pickupEnabled: false };
+const BEIDE_AUS     = { mode: 'online', manualOverride: false, deliveryEnabled: false, pickupEnabled: false };
+
+test('schalterStand: fehlende Felder zählen als an', () => {
+  const an = { deliveryEnabled: true, deliveryPausedUntil: null, pickupEnabled: true };
+  assert.deepEqual(V.schalterStand(null, MITTAG), an);
+  assert.deepEqual(V.schalterStand({ mode: 'online' }, MITTAG), an);
+  assert.deepEqual(V.schalterStand({ deliveryEnabled: false, pickupEnabled: false }, MITTAG),
+    { deliveryEnabled: false, deliveryPausedUntil: null, pickupEnabled: false });
+});
+
+test('schalterStand: befristete Lieferpause läuft von selbst ab', () => {
+  const bis = new Date(MITTAG.getTime() + 30 * 60000);
+  const laeuft = V.schalterStand({ deliveryEnabled: true, deliveryPausedUntil: bis }, MITTAG);
+  assert.equal(laeuft.deliveryEnabled, false);
+  assert.equal(laeuft.deliveryPausedUntil, bis.toISOString());
+  assert.equal(laeuft.pickupEnabled, true);
+  const vorbei = V.schalterStand({ deliveryEnabled: true, deliveryPausedUntil: bis }, new Date(bis.getTime() + 1));
+  assert.equal(vorbei.deliveryEnabled, true);
+  assert.equal(vorbei.deliveryPausedUntil, null);
+  // Pause als Text (lean() aus der Datenbank, JSON) wirkt genauso
+  assert.equal(V.schalterStand({ deliveryPausedUntil: bis.toISOString() }, MITTAG).deliveryEnabled, false);
+  // Die Pause wirkt auch in Zustand und Prüfung
+  assert.equal(zustand({ deliveryPausedUntil: bis }, MITTAG).lieferung, false);
+  assert.equal(pruefe(body({ mode: 'lieferung' }), { deliveryPausedUntil: bis }, MITTAG).fehler, V.TEXT.lieferungAus);
+});
+
+test('Zustand: ein Schalter aus lässt den Laden bestellbar', () => {
+  for (const jetzt of [SIEBEN_UHR, MITTAG]) {
+    const l = zustand(LIEFERUNG_AUS, jetzt);
+    assert.equal(l.lieferung, false);
+    assert.equal(l.abholung, true);
+    assert.equal(l.bestellbar, true);
+    assert.equal(l.vorbestellung, true);
+    const a = zustand(ABHOLUNG_AUS, jetzt);
+    assert.equal(a.lieferung, true);
+    assert.equal(a.abholung, false);
+    assert.equal(a.bestellbar, true);
+  }
+  assert.equal(zustand(LIEFERUNG_AUS, MITTAG).sofort, true);
+  assert.equal(zustand(LIEFERUNG_AUS, MITTAG).hinweis, '');
+  assert.equal(zustand(LIEFERUNG_AUS, SIEBEN_UHR).hinweis, V.TEXT.zuUhrzeit);
+});
+
+test('Zustand: beide Schalter aus wirkt wie von Hand geschlossen', () => {
+  for (const jetzt of [SIEBEN_UHR, MITTAG]) {
+    const z = zustand(BEIDE_AUS, jetzt);
+    assert.equal(z.bestellbar, false);
+    assert.equal(z.sofort, false);
+    assert.equal(z.vorbestellung, false);
+    assert.equal(z.hinweis, V.TEXT.zuVonHand);
+    assert.equal(z.lieferung, false);
+    assert.equal(z.abholung, false);
+    // Abgelehnt, auch mit gültiger Wunschzeit
+    for (const mode of ['abholung', 'lieferung']) {
+      assert.equal(pruefe(body({ mode }), BEIDE_AUS, jetzt).fehler, V.TEXT.zuVonHand);
+      assert.equal(pruefe(body({ mode, wunschzeit: FREITAG_1230 }), BEIDE_AUS, jetzt).fehler, V.TEXT.zuVonHand);
+    }
+  }
+});
+
+test('pruefeBestellzeit: ausgeschaltete Art abgelehnt, die andere geht (sofort und mit Wunschzeit)', () => {
+  // sofort, Laden offen
+  let r = pruefe(body({ mode: 'lieferung' }), LIEFERUNG_AUS, MITTAG);
+  assert.equal(r.fehler, V.TEXT.lieferungAus);
+  assert.equal(r.zeit, false);
+  assert.deepEqual(pruefe(body({ mode: 'abholung' }), LIEFERUNG_AUS, MITTAG), { wunschzeit: null, vorbestellung: false, note: '' });
+  assert.equal(pruefe(body({ mode: 'abholung' }), ABHOLUNG_AUS, MITTAG).fehler, V.TEXT.abholungAus);
+  assert.equal(pruefe(body({ mode: 'lieferung' }), ABHOLUNG_AUS, MITTAG).vorbestellung, false);
+  // Vorbestellung bei geschlossenem Laden: aus heißt auch hier aus
+  r = pruefe(body({ mode: 'lieferung', wunschzeit: FREITAG_1230 }), LIEFERUNG_AUS, SIEBEN_UHR);
+  assert.equal(r.fehler, V.TEXT.lieferungAus);
+  r = pruefe(body({ mode: 'abholung', wunschzeit: FREITAG_1230 }), LIEFERUNG_AUS, SIEBEN_UHR);
+  assert.equal(r.vorbestellung, true);
+  assert.equal(r.note, 'VORBESTELLUNG: Fr. 20.11., Abholung um 12:30 Uhr');
+  assert.equal(pruefe(body({ mode: 'abholung', wunschzeit: FREITAG_1230 }), ABHOLUNG_AUS, SIEBEN_UHR).fehler, V.TEXT.abholungAus);
+  r = pruefe(body({ mode: 'lieferung', wunschzeit: FREITAG_1230 }), ABHOLUNG_AUS, SIEBEN_UHR);
+  assert.equal(r.note, 'VORBESTELLUNG: Fr. 20.11., Lieferung um 12:30 Uhr');
+  // Zustand älteren Stands ohne die Felder: beide Arten an
+  const alt = { ...zustand(null, MITTAG) };
+  delete alt.lieferung; delete alt.abholung;
+  assert.equal(V.pruefeBestellzeit({ body: body({ mode: 'lieferung' }), zustand: alt, jetzt: MITTAG }).vorbestellung, false);
+});
+
+test('zeitenAntwort: ausgeschaltete Art ohne Zeiten und mit passendem Satz', () => {
+  for (const jetzt of [SIEBEN_UHR, MITTAG]) {
+    let a = V.zeitenAntwort({ zustand: zustand(LIEFERUNG_AUS, jetzt), jetzt, art: 'lieferung' });
+    assert.equal(a.bestellbar, false);
+    assert.equal(a.sofort, false);
+    assert.equal(a.vorbestellung, false);
+    assert.deepEqual(a.tage, []);
+    assert.equal(a.hinweis, V.TEXT.lieferungAus);
+    assert.equal(a.lieferung, false);
+    assert.equal(a.abholung, true);
+    a = V.zeitenAntwort({ zustand: zustand(LIEFERUNG_AUS, jetzt), jetzt, art: 'abholung' });
+    assert.equal(a.bestellbar, true);
+    assert.ok(a.tage.length > 0);
+    a = V.zeitenAntwort({ zustand: zustand(ABHOLUNG_AUS, jetzt), jetzt, art: 'abholung' });
+    assert.equal(a.bestellbar, false);
+    assert.deepEqual(a.tage, []);
+    assert.equal(a.hinweis, V.TEXT.abholungAus);
+    a = V.zeitenAntwort({ zustand: zustand(BEIDE_AUS, jetzt), jetzt, art: 'lieferung' });
+    assert.equal(a.bestellbar, false);
+    assert.equal(a.hinweis, V.TEXT.zuVonHand);
+  }
+  const an = V.zeitenAntwort({ zustand: zustand(null, MITTAG), jetzt: MITTAG, art: 'lieferung' });
+  assert.equal(an.lieferung, true);
+  assert.equal(an.abholung, true);
 });
 
 test('wunschzeit und vorbestellung darf der Aufrufer nicht selbst setzen', () => {
