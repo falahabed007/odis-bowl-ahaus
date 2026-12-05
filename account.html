@@ -745,6 +745,11 @@ if (!window.FLUEVATE_BACKEND) {
     }
   }
 
+  // Name und Anmerkung einer Position kommen aus der Bestellung (Anmerkung vom Gast getippt)
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
   function renderOrders(orders) {
     if (!orders.length) {
       return `<div class="empty-state">
@@ -762,7 +767,7 @@ if (!window.FLUEVATE_BACKEND) {
         </div>
         <div class="order-card-body">
           <ul class="order-items">
-            ${o.items.map(i => `<li>${i.qty}× ${i.name}${i.note ? ' <span style="color:var(--odis-akzent);font-size:12px;">(${i.note})</span>' : ''}</li>`).join('')}
+            ${o.items.map(i => `<li>${i.qty}× ${esc(i.name)}${i.note ? ` <span style="color:var(--odis-akzent);font-size:12px;">(${esc(i.note)})</span>` : ''}</li>`).join('')}
           </ul>
         </div>
         <div class="order-card-foot">
@@ -1007,7 +1012,7 @@ if (!window.FLUEVATE_BACKEND) {
 <!-- eigene Ergänzung, nicht eRecht24 (recht/ergaenzungen-datenschutz.html) -->
 <h4 style="color:var(--odis-rot);margin:16px 0 6px;font-size:.92rem;overflow-wrap:anywhere">Speicherung im Browser (kein Tracking)</h4>
 <p>Für einige Funktionen der Bestellseite speichern wir Angaben im lokalen Speicher Ihres Browsers (localStorage). Diese Angaben bleiben auf Ihrem Endgerät, werden nicht zur Analyse Ihres Nutzerverhaltens oder zu Werbezwecken verwendet und nicht an Dritte weitergegeben. Im Einzelnen:</p>
-<ul style="margin:6px 0 8px 18px;line-height:1.85"><li>Warenkorb (Eintrag „odisahaus_warenkorb“): die ausgewählten Artikel, damit Ihr Warenkorb beim nächsten Aufruf der Seite noch vorhanden ist. Haben Sie eine Online-Zahlung begonnen, wird zusätzlich eine Kennung der Bestellung gespeichert, damit die Seite erkennt, ob bereits bezahlt wurde. Der Eintrag wird gelöscht, sobald Sie die Bestellung abgeschickt haben. Ist er älter als 7 Tage oder hat sich die Speisekarte inzwischen geändert, wird er beim nächsten Aufruf der Seite gelöscht.</li><li>Laufende Bestellung (Eintrag „odisbowlWartendeBestellung“): Bestellnummer, eine Kennung für die Statusabfrage, Bestellart, Betrag, Ihr Vorname, Ihre E-Mail-Adresse und bei einer Vorbestellung der gewählte Zeitpunkt, damit Sie auch nach einem Neuladen der Seite sehen, ob wir Ihre Bestellung angenommen haben. Der Eintrag wird gelöscht, sobald die Statusanzeige endet; ist er älter als 30 Minuten, wird er beim nächsten Aufruf der Seite gelöscht.</li><li>Anmeldung im Kundenkonto (Eintrag „customerToken“): ein Anmeldeschlüssel, solange Sie im Kundenkonto angemeldet sind. Er wird beim Abmelden gelöscht.</li><li>Erneut bestellen (Einträge „reorderItems“ und „reorderMode“): Wählen Sie im Kundenkonto eine frühere Bestellung zum erneuten Bestellen aus, werden deren Artikel und Bestellart gespeichert, um sie an die Bestellseite zu übergeben.</li></ul>
+<ul style="margin:6px 0 8px 18px;line-height:1.85"><li>Warenkorb (Eintrag „odisahaus_warenkorb“): die ausgewählten Artikel, damit Ihr Warenkorb beim nächsten Aufruf der Seite noch vorhanden ist. Haben Sie eine Online-Zahlung begonnen, wird zusätzlich eine Kennung der Bestellung gespeichert, damit die Seite erkennt, ob bereits bezahlt wurde. Der Eintrag wird gelöscht, sobald Sie die Bestellung abgeschickt haben. Ist er älter als 7 Tage oder hat sich die Speisekarte inzwischen geändert, wird er beim nächsten Aufruf der Seite gelöscht.</li><li>Laufende Bestellung (Eintrag „odisbowlWartendeBestellung“): Bestellnummer, eine Kennung für die Statusabfrage, Bestellart, Betrag, Ihr Vorname, Ihre E-Mail-Adresse und bei einer Vorbestellung der gewählte Zeitpunkt, damit Sie auch nach einem Neuladen der Seite sehen, ob wir Ihre Bestellung angenommen haben. Der Eintrag wird gelöscht, sobald die Statusanzeige endet; ist er älter als 30 Minuten, wird er beim nächsten Aufruf der Seite gelöscht.</li><li>Anmeldung im Kundenkonto (Eintrag „customerToken“): ein Anmeldeschlüssel, solange Sie im Kundenkonto angemeldet sind. Damit übernimmt das Bestellformular Ihre im Kundenkonto hinterlegten Angaben, und Ihre Bestellung wird Ihrem Kundenkonto zugeordnet, damit sie dort im Bestellverlauf erscheint. Der Eintrag wird beim Abmelden gelöscht.</li><li>Erneut bestellen (Einträge „reorderItems“ und „reorderMode“): Wählen Sie im Kundenkonto eine frühere Bestellung zum erneuten Bestellen aus, werden deren Artikel und Bestellart gespeichert, bis die Bestellseite sie in den Warenkorb übernommen hat; danach werden die Einträge sofort gelöscht.</li></ul>
 <p>Diese Speicherung ist unbedingt erforderlich, um die von Ihnen ausdrücklich gewünschten Funktionen (Warenkorb, Anzeige des Bestellstatus, Kundenkonto) bereitzustellen (§ 25 Abs. 2 Nr. 2 TDDDG); eine Einwilligung ist dafür nicht erforderlich. Die Verarbeitung der gespeicherten Angaben erfolgt auf Grundlage von Art. 6 Abs. 1 lit. b DSGVO. Sie können die Einträge jederzeit über die Einstellungen Ihres Browsers löschen.</p>
 <!-- Ende eigene Ergänzung -->
 <h3 style="color:var(--odis-rot);margin:22px 0 10px;overflow-wrap:anywhere">5. Plugins und Tools</h3>

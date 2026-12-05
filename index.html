@@ -3164,6 +3164,19 @@ function updateSummary() {
 // ⬇️ Hier deine Render.com Backend-URL eintragen sobald deployed:
 // ============================================================
 const BACKEND_URL = window.FLUEVATE_BACKEND;   // siehe config.js
+
+// Kopfzeilen einer Bestellung. Ist der Gast im Kundenkonto angemeldet, geht sein
+// Anmeldeschlüssel mit: Der Server ordnet die Bestellung dann seinem Konto zu
+// (Verlauf, "Erneut bestellen"). Ein abgelaufener Schlüssel stört nicht, der
+// Server nimmt die Bestellung dann ohne Zuordnung an (kundenkonto.js).
+function bestellKopf() {
+    const kopf = { 'Content-Type': 'application/json' };
+    try {
+        const t = localStorage.getItem('customerToken');
+        if (t) kopf['Authorization'] = 'Bearer ' + t;
+    } catch (e) { /* Speicher gesperrt: Gastbestellung */ }
+    return kopf;
+}
 // Faellt config.js aus (nicht mitdeployt, lokal per file:// geblockt), waere
 // die Backend-Adresse undefined und jeder Aufruf ginge ins Leere – mit einer
 // Fehlermeldung, die niemand deuten kann. Lieber sofort deutlich sagen.
@@ -3304,7 +3317,7 @@ async function processOrder() {
         try {
             const response = await fetch(`${BACKEND_URL}${endpoint}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: bestellKopf(),
                 body: JSON.stringify({
                     items: warenkorb.map(i => ({
                         name:  i.name,
@@ -3377,7 +3390,7 @@ async function processOrder() {
         const barMode = modus;
         const barResp = await fetch(BACKEND_URL + '/api/orders', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: bestellKopf(),
             body: JSON.stringify({
                 items: warenkorb.map(i => ({ name: i.name, price: i.basePreis||i.preis, qty: i.qty||1, extraDetails: i.extraDetails||[], note: i.note||'' })),
                 subtotal: summeWaren, discount: rabatt, deliveryFee: fee, serviceFee: SERVICE_FEE, total: finalTotal,
@@ -4963,7 +4976,7 @@ LEGAL.datenschutz = {
        + "\u003C!-- eigene Ergänzung, nicht eRecht24 (recht/ergaenzungen-datenschutz.html) -->"
        + "<h4 style='color:var(--odis-akzent);margin:16px 0 6px;font-size:.92rem;overflow-wrap:anywhere'>Speicherung im Browser (kein Tracking)<\/h4>"
        + "<p>Für einige Funktionen der Bestellseite speichern wir Angaben im lokalen Speicher Ihres Browsers (localStorage). Diese Angaben bleiben auf Ihrem Endgerät, werden nicht zur Analyse Ihres Nutzerverhaltens oder zu Werbezwecken verwendet und nicht an Dritte weitergegeben. Im Einzelnen:<\/p>"
-       + "<ul style='margin:6px 0 8px 18px;line-height:1.85'><li>Warenkorb (Eintrag „odisahaus_warenkorb“): die ausgewählten Artikel, damit Ihr Warenkorb beim nächsten Aufruf der Seite noch vorhanden ist. Haben Sie eine Online-Zahlung begonnen, wird zusätzlich eine Kennung der Bestellung gespeichert, damit die Seite erkennt, ob bereits bezahlt wurde. Der Eintrag wird gelöscht, sobald Sie die Bestellung abgeschickt haben. Ist er älter als 7 Tage oder hat sich die Speisekarte inzwischen geändert, wird er beim nächsten Aufruf der Seite gelöscht.<\/li><li>Laufende Bestellung (Eintrag „odisbowlWartendeBestellung“): Bestellnummer, eine Kennung für die Statusabfrage, Bestellart, Betrag, Ihr Vorname, Ihre E-Mail-Adresse und bei einer Vorbestellung der gewählte Zeitpunkt, damit Sie auch nach einem Neuladen der Seite sehen, ob wir Ihre Bestellung angenommen haben. Der Eintrag wird gelöscht, sobald die Statusanzeige endet; ist er älter als 30 Minuten, wird er beim nächsten Aufruf der Seite gelöscht.<\/li><li>Anmeldung im Kundenkonto (Eintrag „customerToken“): ein Anmeldeschlüssel, solange Sie im Kundenkonto angemeldet sind. Er wird beim Abmelden gelöscht.<\/li><li>Erneut bestellen (Einträge „reorderItems“ und „reorderMode“): Wählen Sie im Kundenkonto eine frühere Bestellung zum erneuten Bestellen aus, werden deren Artikel und Bestellart gespeichert, um sie an die Bestellseite zu übergeben.<\/li><\/ul>"
+       + "<ul style='margin:6px 0 8px 18px;line-height:1.85'><li>Warenkorb (Eintrag „odisahaus_warenkorb“): die ausgewählten Artikel, damit Ihr Warenkorb beim nächsten Aufruf der Seite noch vorhanden ist. Haben Sie eine Online-Zahlung begonnen, wird zusätzlich eine Kennung der Bestellung gespeichert, damit die Seite erkennt, ob bereits bezahlt wurde. Der Eintrag wird gelöscht, sobald Sie die Bestellung abgeschickt haben. Ist er älter als 7 Tage oder hat sich die Speisekarte inzwischen geändert, wird er beim nächsten Aufruf der Seite gelöscht.<\/li><li>Laufende Bestellung (Eintrag „odisbowlWartendeBestellung“): Bestellnummer, eine Kennung für die Statusabfrage, Bestellart, Betrag, Ihr Vorname, Ihre E-Mail-Adresse und bei einer Vorbestellung der gewählte Zeitpunkt, damit Sie auch nach einem Neuladen der Seite sehen, ob wir Ihre Bestellung angenommen haben. Der Eintrag wird gelöscht, sobald die Statusanzeige endet; ist er älter als 30 Minuten, wird er beim nächsten Aufruf der Seite gelöscht.<\/li><li>Anmeldung im Kundenkonto (Eintrag „customerToken“): ein Anmeldeschlüssel, solange Sie im Kundenkonto angemeldet sind. Damit übernimmt das Bestellformular Ihre im Kundenkonto hinterlegten Angaben, und Ihre Bestellung wird Ihrem Kundenkonto zugeordnet, damit sie dort im Bestellverlauf erscheint. Der Eintrag wird beim Abmelden gelöscht.<\/li><li>Erneut bestellen (Einträge „reorderItems“ und „reorderMode“): Wählen Sie im Kundenkonto eine frühere Bestellung zum erneuten Bestellen aus, werden deren Artikel und Bestellart gespeichert, bis die Bestellseite sie in den Warenkorb übernommen hat; danach werden die Einträge sofort gelöscht.<\/li><\/ul>"
        + "<p>Diese Speicherung ist unbedingt erforderlich, um die von Ihnen ausdrücklich gewünschten Funktionen (Warenkorb, Anzeige des Bestellstatus, Kundenkonto) bereitzustellen (§ 25 Abs. 2 Nr. 2 TDDDG); eine Einwilligung ist dafür nicht erforderlich. Die Verarbeitung der gespeicherten Angaben erfolgt auf Grundlage von Art. 6 Abs. 1 lit. b DSGVO. Sie können die Einträge jederzeit über die Einstellungen Ihres Browsers löschen.<\/p>"
        + "\u003C!-- Ende eigene Ergänzung -->"
        + "<h3 style='color:var(--odis-akzent);margin:22px 0 10px;overflow-wrap:anywhere'>5. Plugins und Tools<\/h3>"
@@ -6173,6 +6186,148 @@ body.modal-open {
       orig.apply(this, arguments);
       fillCheckout();
     };
+  });
+})();
+</script>
+
+<script src="nachbestellen.js"></script>
+<script>
+// ═══ ERNEUT BESTELLEN (aus dem Kundenkonto) ═══
+// account.html legt die Positionen einer früheren Bestellung in localStorage
+// "reorderItems" und die Bestellart in "reorderMode" und springt hierher. Beides wird
+// einmal gelesen und sofort gelöscht. Die Preise kommen aus der Karte dieser Seite
+// (nachbestellen.js), nie aus der alten Bestellung. Zusammengestellte Bowls und Wraps
+// werden samt Auswahl nach der heutigen Konfiguration (window.BAUKASTEN) nachgebaut;
+// was fehlt, ausverkauft ist, sich so nicht mehr zusammenstellen lässt oder nur im
+// Laden zu haben ist (Açaí), fällt weg, und der Gast erfährt es. Die übernommenen
+// Positionen landen im gemerkten Warenkorb (renderWarenkorb → korbMerken).
+(function() {
+  const EINTRAEGE = 'reorderItems', ART = 'reorderMode';
+
+  function lesen() {
+    let items = null, art = null;
+    try {
+      art = localStorage.getItem(ART);
+      const roh = localStorage.getItem(EINTRAEGE);
+      if (roh !== null) { try { items = JSON.parse(roh); } catch (e) { items = []; } }
+      localStorage.removeItem(EINTRAEGE);
+      localStorage.removeItem(ART);
+    } catch (e) { return null; }
+    return items === null && art === null ? null : { items: items, art: art };
+  }
+
+  async function gesperrtHolen() {
+    try {
+      const r = await fetch(BACKEND_URL + '/api/availability', { cache: 'no-store' });
+      const d = r.ok ? await r.json() : null;
+      if (d && Array.isArray(d.disabled)) return d.disabled;
+    } catch (e) {}
+    return Array.isArray(window.AUSVERKAUFT) ? window.AUSVERKAUFT : [];
+  }
+
+  // Ausverkauft wie in applyAvailability: Name beginnt mit einem gesperrten Namen
+  function ausverkauft(el, gesperrt) {
+    if (el.getAttribute('data-sold-out') === '1' || el.style.display === 'none') return true;
+    const h3 = el.querySelector('h3');
+    const t = h3 ? h3.textContent.trim() : '';
+    return gesperrt.some(function(d) { return d && t.indexOf(d) === 0; });
+  }
+
+  function preisAus(el) {
+    const p = el.querySelector('.price');
+    const m = p ? /(\d+(?:[.,]\d{1,2})?)/.exec(p.textContent) : null;
+    return m ? parseFloat(m[1].replace(',', '.')) : null;
+  }
+
+  // Die Karte so lesen, wie openQuickAdd die Namen bildet; Baukasten-Artikel über data-bk
+  // (auch die Açaí-Karte, die als „nur im Laden“ keinen Klick mehr hat)
+  function karteLesen(gesperrt) {
+    const artikel = {};
+    document.querySelectorAll('.product-item').forEach(function(el) {
+      const h3 = el.querySelector('h3');
+      if (!h3) return;
+      const oc = el.getAttribute('onclick') || el.getAttribute('data-orig-onclick') || '';
+      const bk = el.dataset.bk || null;
+      if (!bk && !/openQuickAdd\(/.test(oc)) return;
+      const num = el.dataset.itemNum;
+      const name = ((num ? num + ' ' : '') + h3.innerText).trim();
+      if (!name) return;
+      const eintrag = { preis: preisAus(el), ausverkauft: ausverkauft(el, gesperrt), bk: bk };
+      if (!artikel[name] || artikel[name].ausverkauft) artikel[name] = eintrag;
+    });
+    return {
+      idBasis: Date.now(), baukasten: window.BAUKASTEN || {}, ausverkauft: gesperrt, artikel: artikel,
+      nurImLaden: typeof NUR_IM_LADEN_NAMEN !== 'undefined' ? NUR_IM_LADEN_NAMEN : ['Açaí-Bowl']
+    };
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // Kurzer Hinweis oben, bleibt bis zum Tipp auf „OK“
+  function hinweis(zeilen) {
+    const alt = document.getElementById('nachbestellen-hinweis');
+    if (alt) alt.remove();
+    const box = document.createElement('div');
+    box.id = 'nachbestellen-hinweis';
+    box.setAttribute('role', 'status');
+    box.style.cssText = [
+      'position:fixed', 'top:16px', 'left:50%', 'transform:translateX(-50%)', 'z-index:9999999',
+      'background:var(--odis-flaeche)', 'color:var(--odis-schrift)', 'border:1px solid var(--odis-akzent)',
+      'border-radius:12px', 'padding:14px 16px', 'font-size:14px', 'line-height:1.5', 'width:min(440px,92vw)',
+      'box-sizing:border-box', 'box-shadow:0 6px 24px rgba(0,0,0,.25)'
+    ].join(';');
+    box.innerHTML = zeilen.map(function(z) { return '<p style="margin:0 0 8px 0;">' + z + '</p>'; }).join('')
+      + '<button type="button" style="background:var(--odis-akzent);color:var(--odis-auf-akzent);border:0;'
+      + 'border-radius:8px;padding:8px 18px;font-weight:bold;cursor:pointer;">OK</button>';
+    box.querySelector('button').onclick = function() { box.remove(); };
+    document.body.appendChild(box);
+  }
+
+  async function uebernehmen() {
+    const g = lesen();
+    if (!g) return;
+    if (g.art === 'lieferung') selectOption('delivery');
+    else if (g.art === 'abholung') selectOption('pickup');
+    if (!Array.isArray(g.items) || !g.items.length) return;
+
+    // Ausverkauft vom Server, wie beim normalen Laden der Seite
+    const r = Nachbestellen.korbAusBestellung(g.items, karteLesen(await gesperrtHolen()));
+    if (r.korb.length) {
+      warenkorb = Nachbestellen.zusammenfuehren(warenkorb, r.korb);
+      addFreePizzaIfNeeded();
+      renderWarenkorb();
+    }
+
+    const zeilen = [];
+    if (r.korb.length) zeilen.push('<b>Deine frühere Bestellung liegt im Warenkorb</b> (zu den heutigen Preisen).');
+    else zeilen.push('<b>Aus deiner früheren Bestellung ließ sich nichts in den Warenkorb legen.</b>');
+    if (r.fehlt.length) {
+      zeilen.push('Nicht übernommen: ' + r.fehlt.map(function(f) { return esc(f.name) + ' – ' + esc(f.grund); }).join('; ')
+        + (r.fehlt.some(function(f) { return !f.imLaden; }) ? '. Du kannst es neu auswählen.' : '.'));
+    }
+    hinweis(zeilen);
+    if (r.korb.length && window.innerWidth <= 850 && document.getElementById('mobileCartPanel')) openMobileCartOverlay();
+  }
+
+  // Erst bei "load": Dann hat die Seite eine laufende Bestellung (Wartebildschirm) oder
+  // die Rückkehr von Stripe/PayPal schon aufgenommen. Steht dieses Fenster offen, leert
+  // sein „Schließen“ den Warenkorb (dankeSchliessen) - also erst danach übernehmen. Die
+  // Einträge bleiben bis dahin liegen, ein Neuladen verliert sie nicht.
+  window.addEventListener('load', function() {
+    try { if (localStorage.getItem(EINTRAEGE) === null && localStorage.getItem(ART) === null) return; } catch (e) { return; }
+    const fenster = document.getElementById('dankeModal');
+    if (fenster && fenster.style.display === 'flex' && typeof window.dankeSchliessen === 'function') {
+      const schliessen = window.dankeSchliessen;
+      window.dankeSchliessen = function() {
+        window.dankeSchliessen = schliessen;
+        schliessen.apply(this, arguments);
+        uebernehmen();
+      };
+      return;
+    }
+    uebernehmen();
   });
 })();
 </script>
