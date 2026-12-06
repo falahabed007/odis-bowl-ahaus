@@ -8,7 +8,7 @@
 | `erecht24-datenschutz.html` | dto., Datenschutz-Generator (Abschnitte 1–6) |
 | `erecht24-agb.html` | dto., „AGB für Online-Shops“ (Ziffern 1–11) |
 | `ergaenzungen-impressum.html` | **eigene Ergänzung**: eRecht24-Siegel (`img/erecht24-siegel-impressum.png`) |
-| `ergaenzungen-datenschutz.html` | **eigene Ergänzung**: Betrieb des Bestellsystems (FlueVate, Hetzner, MongoDB Atlas, Resend, GitHub Pages), Speicherung im Browser, Bestellabwicklung und Liefergebiet, Online-Zahlung über das eigene Stripe-Konto |
+| `ergaenzungen-datenschutz.html` | **eigene Ergänzung**: Betrieb des Bestellsystems (FlueVate, Hetzner, MongoDB Atlas, Resend, GitHub Pages), Speicherung im Browser (auch `merken.js`, `zaehlung.js`), Besucherzählung ohne Cookies (`zaehlung-server.js`), Angebote per E-Mail (`werbung.js`, `werbung-server.js`), Bestellabwicklung und Liefergebiet, Online-Zahlung über das eigene Stripe-Konto |
 | `agb-ziffer-12.html` | **eigene Ergänzung**: AGB-Ziffer 12 „Ergänzende Bedingungen“ (Servicegebühr, Lieferzonen, Zahlungsarten, Vorbestellung, kein Widerrufsrecht, Açaí, Allergene) |
 
 Die drei `erecht24-*.html` sind der Export, wie eRecht24 ihn liefert (Stand 19.11.2026). Nie von Hand

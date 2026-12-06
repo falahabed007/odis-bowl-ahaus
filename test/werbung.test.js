@@ -285,6 +285,12 @@ test('Anschlussstellen: Seite, Server, Pages', () => {
   assert.doesNotMatch(server, /await werbungDienst\.nachBestellung/);
   // Pages liefert bei Ahaus den ganzen Ordner aus (path: '.'), werbung.js ist dabei
   assert.match(yml, /path: '\.'/);
+  // Wortlaut im Datenschutz-Abschnitt, auf den „Mehr dazu“ springt; Name und Widerrufsadresse dieses Ladens
+  const erg = lies('recht/ergaenzungen-datenschutz.html');
+  assert.match(erg, new RegExp('<h3>' + W.TEXTE.datenschutzAbschnitt + '</h3>'));
+  assert.match(erg, /Häkchen „Angebote und Aktionen von Odi’s Bowl Ahaus per E-Mail erhalten“/);
+  assert.match(erg, /an info@odis-bowl-ahaus\.de\. Die Rechtmäßigkeit/);
+  for (const d of ['index.html', 'datenschutz.html', 'account.html']) assert.match(lies(d), /Angebote per E-Mail<\\?\/h[34]>/, d);
 });
 
 // ─── Routen mit echtem Express und einem Speicher, der nur mitschreibt ─────────────
