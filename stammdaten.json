@@ -81,6 +81,19 @@
   ],
   "online_sofort": false,
   "abholung": true,
+  "_seo": "Für seo-einsetzen.js (Titel, Beschreibung, Restaurant-Angaben für Google) und die Bausteine der Bestellseiten-Optimierung. name: Name mit Ort wie in Titel, Bon und Mails (Odi’s Bowl Ahaus, nicht mit Oelde verwechseln), auch für werbung-server.js. kueche: was online bestellbar ist (Açaí nur im Laden), das erste steht im Titel. bild: eigenes Kartenfoto des Ladens (Bowl) für Vorschaubilder (og:image). logo: Logo mit Schrift für die Seiten nach dem Klick auf einen Mail-Link; symbol_logo und symbol_grund: für app-symbole.py (nur die Schale, auf palette.grund wie Favicon und bisheriges Apple-Symbol). themenfarbe: Browserleiste weiß wie bisher.",
+  "seo": {
+    "name": "Odi’s Bowl Ahaus",
+    "kueche": [
+      "Bowls",
+      "Wraps"
+    ],
+    "bild": "img/menu/bowl.jpg",
+    "logo": "img/logo.png",
+    "symbol_logo": "img/logo-zeichen.png",
+    "symbol_grund": "grund",
+    "themenfarbe": "#ffffff"
+  },
   "stempelkarte": false,
   "kassengeraet": true,
   "kuechengeraet": false,
