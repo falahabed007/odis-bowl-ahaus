@@ -283,6 +283,7 @@
                                  && (i.note || '') === note && !i.isFree);
     if (da) { da.qty = (da.qty || 1) + 1; da.preis = preis * da.qty; }
     else warenkorb.push({ id: Date.now(), name, preis, basePreis: preis, qty: 1, extraDetails, note });
+    if (window.Zaehlung) window.Zaehlung.ereignis('warenkorb');   // OPT:ZAEHLUNG (zaehlung.js)
     if (typeof addFreePizzaIfNeeded === 'function') addFreePizzaIfNeeded();
     renderWarenkorb();
   }
