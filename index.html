@@ -1701,6 +1701,23 @@ body:has(#legalOv[style*="display: block"]) .mobile-cart-btn { display: none !im
         font-weight: bold; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
     .merken-loeschen[hidden] { display: none; }
     .merken-weg { display: inline-block; margin: 6px 0 0 26px; font-size: 13px; color: var(--odis-gruen); }
+    /* Formular: Pflicht-Hinweis, Meldung am Feld, Zahlart-Kacheln (formular.js) */
+    .pflicht-hinweis { margin: 16px 0 10px; font-size: 12.5px; color: var(--odis-schrift-leise); }
+    #checkoutModal .feld-fehler { border-color: var(--odis-rot) !important; box-shadow: 0 0 0 1px var(--odis-rot); }
+    .feld-meldung { margin: -4px 0 10px; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--odis-rot); }
+    .liefer-adresse .feld-meldung { margin: 4px 0 6px; }
+    #checkoutModal select.zahlart-wahrheit { display: none !important; }
+    .zahlart-kacheln { display: grid; gap: 8px; margin: 0 0 12px; }
+    .zahlart-kacheln[hidden] { display: none; }
+    .zahlart-kachel { position: relative; display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 14px; box-sizing: border-box;
+        border: 1px solid var(--odis-rahmen); border-radius: 12px; background: var(--odis-grund); cursor: pointer; }
+    .zahlart-kachel:hover { background: var(--odis-flaeche-2); }
+    .zahlart-kachel.gewaehlt { border-color: var(--odis-akzent); background: var(--odis-grund); box-shadow: inset 0 0 0 1px var(--odis-akzent); }
+    .zahlart-kachel input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--odis-akzent); cursor: pointer; }
+    .zahlart-kachel:focus-within { outline: 2px solid var(--o-gruen); outline-offset: 3px; }
+    .zahlart-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .zahlart-text strong { font-size: 15px; font-weight: 700; color: var(--odis-schrift); }
+    .zahlart-text small { font-size: 12.5px; color: var(--odis-schrift-leise); }
     /* OPT:STIL:ENDE */
     </style>
 
@@ -2758,20 +2775,22 @@ function toggleMobileMenu() {
 
         <div id="checkout-customer-banner" style="display:none; background:var(--odis-flaeche); border:1px solid var(--odis-akzent); border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; color:var(--odis-rot);"></div>
 
-        <div style="display:flex; gap:10px; margin: 20px 0 10px 0;">
-            <input type="text" id="c-vorname" placeholder="Vorname" style="width:50%; padding:12px; border:1px solid var(--odis-rahmen); border-radius:8px;">
-            <input type="text" id="c-nachname" placeholder="Nachname" style="width:50%; padding:12px; border:1px solid var(--odis-rahmen); border-radius:8px;">
+        <!-- OPT:FORMULAR – Felder mit name/autocomplete/inputmode/enterkeyhint, Pflicht mit * (formular.js prüft am Feld) -->
+        <p class="pflicht-hinweis">Felder mit * brauchen wir für deine Bestellung.</p>
+        <div style="display:flex; gap:10px; margin: 0 0 10px 0;">
+            <input type="text" id="c-vorname" name="vorname" placeholder="Vorname *" aria-label="Vorname" required aria-required="true" autocomplete="given-name" autocapitalize="words" enterkeyhint="next" style="width:50%; padding:12px; border:1px solid var(--odis-rahmen); border-radius:8px;">
+            <input type="text" id="c-nachname" name="nachname" placeholder="Nachname *" aria-label="Nachname" required aria-required="true" autocomplete="family-name" autocapitalize="words" enterkeyhint="next" style="width:50%; padding:12px; border:1px solid var(--odis-rahmen); border-radius:8px;">
         </div>
-        <input type="tel" id="c-telefon" placeholder="Telefonnummer *" style="width:100%; padding:12px; margin-bottom:10px; border:1px solid var(--odis-rahmen); border-radius:8px; box-sizing:border-box;">
-        <input type="email" id="c-email" placeholder="E-Mail (für Bestellbestätigung)" style="width:100%; padding:12px; margin-bottom:10px; border:1px solid var(--odis-rahmen); border-radius:8px; box-sizing:border-box;">
+        <input type="tel" id="c-telefon" name="telefon" placeholder="Telefonnummer *" aria-label="Telefonnummer" required aria-required="true" autocomplete="tel" inputmode="tel" enterkeyhint="next" style="width:100%; padding:12px; margin-bottom:10px; border:1px solid var(--odis-rahmen); border-radius:8px; box-sizing:border-box;">
+        <input type="email" id="c-email" name="email" placeholder="E-Mail * (für die Bestellbestätigung)" aria-label="E-Mail für die Bestellbestätigung" required aria-required="true" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" enterkeyhint="next" style="width:100%; padding:12px; margin-bottom:10px; border:1px solid var(--odis-rahmen); border-radius:8px; box-sizing:border-box;">
         <!-- Nur bei Lieferung: Straße + Hausnummer; Gebühr und Mindestbestellwert kommen aus liefergebiet.json -->
         <fieldset id="address-fields" class="liefer-adresse" hidden>
             <legend>Lieferadresse</legend>
             <div class="liefer-adresse-zeile">
-                <label class="liefer-feld liefer-feld-strasse"><span>Straße</span>
-                    <input type="text" id="c-strasse" list="strassen-liste" placeholder="z. B. Marktstraße" autocomplete="off" oninput="lieferAnzeigenAuffrischen()"></label>
-                <label class="liefer-feld liefer-feld-nr"><span>Nr.</span>
-                    <input type="text" id="c-hausnummer" placeholder="12" autocomplete="off" inputmode="text" oninput="lieferAnzeigenAuffrischen()"></label>
+                <label class="liefer-feld liefer-feld-strasse"><span>Straße *</span>
+                    <input type="text" id="c-strasse" name="strasse" list="strassen-liste" placeholder="z. B. Marktstraße" required aria-required="true" autocomplete="address-line1" autocapitalize="words" enterkeyhint="next" oninput="lieferAnzeigenAuffrischen()"></label>
+                <label class="liefer-feld liefer-feld-nr"><span>Nr. *</span>
+                    <input type="text" id="c-hausnummer" name="hausnummer" placeholder="12" required aria-required="true" autocomplete="off" inputmode="text" enterkeyhint="next" oninput="lieferAnzeigenAuffrischen()"></label>
             </div>
             <datalist id="strassen-liste"></datalist>
             <div id="liefer-info" class="liefer-info" aria-live="polite"></div>
@@ -2795,10 +2814,14 @@ function toggleMobileMenu() {
         </fieldset>
 
         <div style="font-weight:bold; font-size:14px; margin-bottom:5px;">Zahlungsmethode:</div>
-        <select id="c-zahlung" style="width:100%; padding:12px; margin-bottom:10px; border:1px solid var(--odis-rahmen); border-radius:8px; background: var(--odis-flaeche); cursor:pointer;" onchange="togglePaymentLogos()">
+        <select id="c-zahlung" name="zahlung" aria-label="Zahlungsmethode" style="width:100%; padding:12px; margin-bottom:10px; border:1px solid var(--odis-rahmen); border-radius:8px; background: var(--odis-flaeche); cursor:pointer;" onchange="togglePaymentLogos()">
             <option value="stripe">Online bezahlen (Karte, Apple Pay, Google Pay)</option>
             <option value="bar" class="bar-text">Barzahlung bei Abholung</option>
         </select>
+
+        <!-- OPT:FORMULAR – Zahlart als Kacheln (formular.js). Das Auswahlfeld darüber bleibt das
+             versteckte Wahrheitsfeld, das alle bisherigen Stellen lesen und setzen. -->
+        <div id="zahlart-kacheln" class="zahlart-kacheln" role="radiogroup" aria-label="Zahlungsmethode" hidden></div>
 
         <!-- Tritt an die Stelle des Auswahlfelds, solange nur bar bezahlt wird -->
         <div id="zahlung-hinweis" class="bar-text" style="display:none;width:100%;box-sizing:border-box;padding:12px;margin-bottom:10px;
@@ -2822,7 +2845,7 @@ function toggleMobileMenu() {
           <span style="font-size:.65rem;color:var(--odis-schrift-leise);">Bezahlen mit deinem PayPal-Konto</span>
         </div>
 
-        <textarea id="c-notiz" placeholder="Anmerkungen zur Bestellung (z. B. Sauce extra, ohne Zwiebeln)" maxlength="300" style="width:100%; padding:12px; margin-bottom:14px; border:1px solid var(--odis-rahmen); border-radius:8px; box-sizing:border-box; font-family:inherit; font-size:14px; resize:vertical; min-height:70px;"></textarea>
+        <textarea id="c-notiz" name="anmerkung" autocomplete="off" enterkeyhint="enter" placeholder="Anmerkungen zur Bestellung (z. B. Sauce extra, ohne Zwiebeln)" maxlength="300" style="width:100%; padding:12px; margin-bottom:14px; border:1px solid var(--odis-rahmen); border-radius:8px; box-sizing:border-box; font-family:inherit; font-size:14px; resize:vertical; min-height:70px;"></textarea>
 
         <div id="final-summary" style="background:var(--odis-flaeche);padding:14px;border-radius:10px;margin-bottom:14px;font-size:13px;line-height:1.8;border:1px dashed var(--odis-rahmen);"></div>
 
@@ -2879,6 +2902,7 @@ function togglePaymentLogos() {
   if (!zahlung) return;
   if (logos)  logos.style.display  = zahlung.value === 'stripe' ? 'flex' : 'none';
   if (ppLogo) ppLogo.style.display = zahlung.value === 'paypal' ? 'flex' : 'none';
+  if (window.Formular && Formular.abgleichen) Formular.abgleichen();   // OPT:FORMULAR – Kacheln nachziehen
 }
 
 // ── Online-Zahlung (Odi’s Bowl Ahaus: Stripe, PayPal sobald eingerichtet) ──
@@ -3372,6 +3396,10 @@ async function processOrder() {
     const email = document.getElementById('c-email').value.trim();
     const zahlung = document.getElementById('c-zahlung').value;
     const notiz = document.getElementById('c-notiz').value.trim();
+
+    // OPT:FORMULAR – Pflichtangaben mit Meldung direkt am Feld (formular.js). Die alten
+    // Prüfungen darunter bleiben als Rückfall, falls formular.js nicht geladen ist.
+    if (window.Formular && !Formular.pruefenUndZeigen(currentSelection === 'delivery' ? 'lieferung' : 'abholung')) return;
 
     if (!vorname || !nachname) {
         alert("Bitte gib Vor- und Nachnamen ein.");
@@ -6480,6 +6508,17 @@ body.modal-open {
   if (window.Zaehlung) Zaehlung.starten({ backend: window.FLUEVATE_BACKEND, schluessel: 'odisahaus_nichtZaehlen' });
 </script>
 
+<!-- OPT:FORMULAR – Pflichtfelder am Feld prüfen, Zahlart als Kacheln -->
+<script src="formular.js"></script>
+<script>
+  if (window.Formular) Formular.starten({
+    felder: { vorname: 'c-vorname', nachname: 'c-nachname', telefon: 'c-telefon', email: 'c-email',
+              strasse: 'c-strasse', hausnummer: 'c-hausnummer' },
+    zahlung: 'c-zahlung', kacheln: 'zahlart-kacheln',
+    bevorzugt: function() { return window.Merken && Merken.gemerkteZahlart ? Merken.gemerkteZahlart() : ''; },
+    angetippt: function() { if (window.Merken && Merken.zahlartAngefasst) Merken.zahlartAngefasst(); }
+  });
+</script>
 <!-- OPT:MERKEN – „Wie letztes Mal“ über der Karte und „Für nächstes Mal merken“ im Formular -->
 <script src="merken.js"></script>
 <script>
