@@ -53,8 +53,9 @@ test('Kopf: Manifest, Farbe und Symbole im SEO-Block, kein Service Worker', () =
   assert.match(block, /<link rel="apple-touch-icon" href="img\/app\/apple-touch-icon\.png">/);
   assert.match(block, /<link rel="icon" href="img\/app\/symbol-192\.png"/);
   assert.doesNotMatch(index, /serviceWorker/);
-  // Pages liefert bei Ahaus den ganzen Ordner aus; Manifest und Tipp liegen dabei
-  for (const f of ['manifest.webmanifest', 'app-tipp.js']) assert.ok(fs.existsSync(path.join(wurzel, f)), f);
+  const yml = fs.readFileSync(path.join(wurzel, '.github', 'workflows', 'deploy.yml'), 'utf8');
+  assert.match(yml, /\bmanifest\.webmanifest\b/);
+  assert.match(yml, /\bapp-tipp\.js\b/);
   // Das Symbol ist die Schale aus dem Logo (wie Favicon und bisheriges Apple-Symbol)
   assert.equal(stamm.seo.symbol_logo, 'img/logo-zeichen.png');
 });

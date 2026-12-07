@@ -126,10 +126,8 @@ test('Repo: index.html, robots.txt, sitemap.xml und manifest.webmanifest sind au
   assert.equal((index.match(/name="theme-color"/g) || []).length, 1);
   assert.match(index, /<meta name="theme-color" content="#ffffff">/);
   assert.equal(ld.potentialAction.deliveryMethod.length, 2);
-  // Pages liefert bei Odi’s Bowl Ahaus den ganzen Ordner aus (path: '.'): die neuen Dateien sind dabei
   const yml = fs.readFileSync(path.join(wurzel, '.github', 'workflows', 'deploy.yml'), 'utf8');
-  assert.match(yml, /path: '\.'/);
-  for (const f of ['robots.txt', 'sitemap.xml', 'manifest.webmanifest']) assert.ok(fs.existsSync(path.join(wurzel, f)), f);
+  for (const f of ['robots.txt', 'sitemap.xml', 'manifest.webmanifest']) assert.match(yml, new RegExp(`\\b${f.replace('.', '\\.')}\\b`), f);
 });
 
 test('Ort im Namen wird nicht doppelt angehängt, lieferorte als Text heißt „Lieferung“', () => {

@@ -283,8 +283,8 @@ test('Anschlussstellen: Seite, Server, Pages', () => {
   assert.equal((server.match(/werbungDienst\.nachBestellung\(/g) || []).length, 7);
   assert.equal((server.match(/werbung:\s+werbungDienst\.versionAus\(req\.body\)/g) || []).length, 3);   // bar, Stripe, PayPal
   assert.doesNotMatch(server, /await werbungDienst\.nachBestellung/);
-  // Pages liefert bei Ahaus den ganzen Ordner aus (path: '.'), werbung.js ist dabei
-  assert.match(yml, /path: '\.'/);
+  assert.match(yml, /\bwerbung\.js\b/);
+  assert.doesNotMatch(yml, /werbung-server\.js/);
   // Wortlaut im Datenschutz-Abschnitt, auf den „Mehr dazu“ springt; Name und Widerrufsadresse dieses Ladens
   const erg = lies('recht/ergaenzungen-datenschutz.html');
   assert.match(erg, new RegExp('<h3>' + W.TEXTE.datenschutzAbschnitt + '</h3>'));

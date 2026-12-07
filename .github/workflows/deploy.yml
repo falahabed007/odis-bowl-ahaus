@@ -27,10 +27,33 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      # Nur veroeffentlichen, was die vier Seiten im Browser laden (07.12.2026, wie La Sonne).
+      # Servercode (server.js, *-server.js, bestellmails.js …), package*.json, Tests, Skripte,
+      # stammdaten.json, Menue/, recht/ (Quelle der Rechtstexte) und liefergebiet/ bleiben
+      # draussen; in img/ auch QUELLEN.md und Hilfsskripte. Laedt eine Seite eine neue Datei,
+      # gehoert sie hier dazu (test/pages.test.js prueft das). Fehlt eine Datei, bricht cp ab.
+      # liefergebiet.json laedt index.html per fetch (Strassenliste im Browser).
+      - name: Seite zusammenstellen (Erlaubt-Liste)
+        run: |
+          set -euo pipefail
+          mkdir _site
+          for f in index.html account.html impressum.html datenschutz.html \
+                   config.js CNAME liefergebiet.js liefergebiet.json baukasten.js nachbestellen.js \
+                   zaehlung.js merken.js formular.js werbung.js app-tipp.js \
+                   manifest.webmanifest robots.txt sitemap.xml; do
+            cp "$f" _site/
+          done
+          for d in img fonts vendor; do
+            cp -R "$d" _site/
+          done
+          find _site/img _site/fonts _site/vendor -type f ! \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' \
+               -o -name '*.webp' -o -name '*.svg' -o -name '*.css' -o -name '*.woff2' \) -print -delete
+          find _site -type f | sort
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment
