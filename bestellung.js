@@ -38,6 +38,8 @@ const GESPERRTE_FELDER = [
   'wunschzeit', 'vorbestellung',
   // Umsatzsteuer-Aufteilung: rechnet nur der Server beim Speichern (umsatzsteuer.js)
   'umsatzsteuer',
+  // OPT:ZAEHLUNG – Herkunft: setzt nur der Server nach der Prüfung (zaehlung-server.js)
+  'herkunft',
 ];
 
 /**
