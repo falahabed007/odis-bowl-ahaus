@@ -62,7 +62,7 @@ test('Eingabe der Aktion: id, Längen, Pflichtfelder, Bestätigung', () => {
 });
 
 const WERBUNG = { laden: LADEN, basis: 'https://api.odis-ahaus.com', absender: () => 'Odi’s Bowl Ahaus <bestellungen@odis-ahaus.com>',
-                  antwortAn: 'info@odis-bowl-ahaus.de' };
+                  antwortAn: 'yusufmahirrozelin.28@gmail.com' };
 
 test('Aktions-Mail: alles maskiert, Knopf nur zur eigenen Bestellseite mit ?von=mail, Fuß, Abmeldung', () => {
   const aktion = { betreff: 'B', ueberschrift: '<script>alert(1)</script>', text: 'Hallo <img src=x onerror=1>\n\n"Zwei" & \'drei\'',
@@ -71,7 +71,7 @@ test('Aktions-Mail: alles maskiert, Knopf nur zur eigenen Bestellseite mit ?von=
     bestaetigtAm: new Date('2026-11-30T10:00:00Z'), abmeldeToken: 'T'.repeat(43) });
   assert.equal(n.to, 'lea@example.org');
   assert.equal(n.from, 'Odi’s Bowl Ahaus <bestellungen@odis-ahaus.com>');
-  assert.equal(n.reply_to, 'info@odis-bowl-ahaus.de');
+  assert.equal(n.reply_to, 'yusufmahirrozelin.28@gmail.com');
   assert.equal(n.subject, 'B');
   assert.doesNotMatch(n.html, /<script|<img|<i>|<b>X1|onerror=1"/);
   assert.ok(n.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
@@ -83,8 +83,8 @@ test('Aktions-Mail: alles maskiert, Knopf nur zur eigenen Bestellseite mit ?von=
   for (const t of [n.html, n.text]) {
     assert.match(t, /Sie erhalten diese E-Mail, weil Sie Angebote von Odi’s Bowl Ahaus per E-Mail bestellt und am 30\.11\.2026 bestätigt haben\./);
     assert.match(t, /Keine Angebote mehr\?/);
-    assert.match(t, /ein Klick genügt\. Sie können auch auf diese E-Mail antworten oder an info@odis-bowl-ahaus\.de schreiben\. Dafür entstehen Ihnen keine Kosten außer den üblichen Übermittlungskosten\./);
-    assert.match(t, /Mehmet Besir Bulut, Odi’s Bowl Ahaus, Wallstraße 7, 48683 Ahaus · Telefon 02561 8916861 · E-Mail info@odis-bowl-ahaus\.de/);
+    assert.match(t, /ein Klick genügt\. Sie können auch auf diese E-Mail antworten oder an yusufmahirrozelin\.28@gmail\.com schreiben\. Dafür entstehen Ihnen keine Kosten außer den üblichen Übermittlungskosten\./);
+    assert.match(t, /Mehmet Besir Bulut, Odi’s Bowl Ahaus, Wallstraße 7, 48683 Ahaus · Telefon 02561 8916861 · E-Mail yusufmahirrozelin\.28@gmail\.com/);
     assert.match(t, /Datenschutz:/);
   }
   assert.equal(n.headers['List-Unsubscribe'], '<https://api.odis-ahaus.com/api/werbung/abmelden?t=' + 'T'.repeat(43) + '>');

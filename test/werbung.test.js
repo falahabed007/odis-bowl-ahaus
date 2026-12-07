@@ -103,7 +103,7 @@ test('Bestätigungs-Mail nach Textbaustein b: Datum und Uhrzeit, 7 Tage, 30 Tage
     assert.match(t, /Bitte bestätigen Sie die Anmeldung mit diesem Link:/);
     assert.match(t, /Der Link gilt 7 Tage\./);
     assert.match(t, /Ohne Ihre Bestätigung erhalten Sie keine Angebote per E-Mail, und die Anmeldung wird nach 30 Tagen gelöscht\. Eine Bestellung ist davon nicht betroffen\./);
-    assert.match(t, /Mehmet Besir Bulut, Odi’s Bowl Ahaus, Wallstraße 7, 48683 Ahaus · Telefon 02561 8916861 · E-Mail info@odis-bowl-ahaus\.de/);
+    assert.match(t, /Mehmet Besir Bulut, Odi’s Bowl Ahaus, Wallstraße 7, 48683 Ahaus · Telefon 02561 8916861 · E-Mail yusufmahirrozelin\.28@gmail\.com/);
     assert.doesNotMatch(t, /USt-IdNr/);   // Ahaus: keine USt-IdNr bekannt, Zeile entfällt
   }
   assert.ok(m.html.includes(W.maskieren(link)));
@@ -124,7 +124,7 @@ test('Seite nach dem Klick: Ladenfarben, Knopf als Formular, kein Skript, keine 
   assert.match(s, /\.kopf\{background:#ffffff;padding:18px 16px;text-align:center;border-bottom:1px solid #dde1d3\}/);
   assert.match(W.seite({ laden: LADEN, art: 'gibt-es-nicht', zurueck: '/' }), /Das hat nicht geklappt/);
   assert.match(W.seite({ laden: LADEN, art: 'ungueltig', zurueck: '/' }), /Dieser Link ist abgelaufen oder ungültig\. Es wurde nichts angemeldet\./);
-  assert.match(W.seite({ laden: LADEN, art: 'abmeldenUngueltig', zurueck: '/' }), /schreiben Sie an info@odis-bowl-ahaus\.de\./);
+  assert.match(W.seite({ laden: LADEN, art: 'abmeldenUngueltig', zurueck: '/' }), /schreiben Sie an yusufmahirrozelin\.28@gmail\.com\./);
   assert.match(W.seite({ laden: LADEN, art: 'abgemeldet', zurueck: '/' }), /<h1>Sie sind abgemeldet\.<\/h1>[\s\S]*Aus Versehen abgemeldet\?/);
   assert.match(W.seite({ laden: LADEN, art: 'bestaetigt', zurueck: '/' }), /<h1>Danke, Ihre Anmeldung ist bestätigt\.<\/h1>/);
   assert.match(W.seite({ laden: LADEN, art: 'schonBestaetigt', zurueck: '/' }), /Sie müssen nichts mehr tun\./);
@@ -157,7 +157,7 @@ function speicherImSpeicher() {
 
 function lauf(speicher, postfach, jetzt, extra = {}) {
   return WS.anmeldungAnfragen({ speicher, laden: LADEN, basis: 'https://api.odis-ahaus.com', absender: 'Odi’s Bowl Ahaus <bestellungen@odis-ahaus.com>',
-    antwortAn: 'info@odis-bowl-ahaus.de', haekchenAm: new Date('2026-12-06T11:15:00Z'),
+    antwortAn: 'yusufmahirrozelin.28@gmail.com', haekchenAm: new Date('2026-12-06T11:15:00Z'),
     senden: async n => { postfach.push(n); return { ok: true, id: 're_' + postfach.length }; }, jetzt, email: ' Lea@Example.org ', vorname: 'Lea',
     version: W.VERSION, bestellNr: 1001, ...extra });
 }
@@ -168,7 +168,7 @@ test('Bestellung mit Häkchen: Eintrag offen, genau eine Mail, Token nur als Has
   assert.equal(post.length, 1);
   assert.equal(post[0].to, 'lea@example.org');
   assert.equal(post[0].from, 'Odi’s Bowl Ahaus <bestellungen@odis-ahaus.com>');
-  assert.equal(post[0].reply_to, 'info@odis-bowl-ahaus.de');
+  assert.equal(post[0].reply_to, 'yusufmahirrozelin.28@gmail.com');
   assert.match(post[0].text, /am 06\.12\.2026 um 12:15 Uhr/, 'Zeitpunkt des Häkchens, nicht der Mail');
   const d = sp.docs.get('lea@example.org');
   assert.equal(d.status, 'offen');
@@ -289,7 +289,7 @@ test('Anschlussstellen: Seite, Server, Pages', () => {
   const erg = lies('recht/ergaenzungen-datenschutz.html');
   assert.match(erg, new RegExp('<h3>' + W.TEXTE.datenschutzAbschnitt + '</h3>'));
   assert.match(erg, /Häkchen „Angebote und Aktionen von Odi’s Bowl Ahaus per E-Mail erhalten“/);
-  assert.match(erg, /an info@odis-bowl-ahaus\.de\. Die Rechtmäßigkeit/);
+  assert.match(erg, /an yusufmahirrozelin\.28@gmail\.com\. Die Rechtmäßigkeit/);
   for (const d of ['index.html', 'datenschutz.html', 'account.html']) assert.match(lies(d), /Angebote per E-Mail<\\?\/h[34]>/, d);
 });
 
