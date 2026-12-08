@@ -13,6 +13,14 @@
 //   GET  /api/intern/aktionen              Aktions-Mails, neueste zuerst, höchstens 100
 //   POST /api/intern/aktion/test           genau eine Mail an OWNER_EMAIL (nie eine andere)
 //   POST /api/intern/aktion/senden         Aktion an alle bestätigten Einwilligungen, im Hintergrund
+//   GET  /api/intern/schalter              Stand der Hand-Schalter (seit 08.12.2026, tagesreset.js): mode,
+//                                          manualOverride, isOpen, urlaubBis, urlaubAktiv, zurueckgesetztAm
+//                                          und, soweit das Schema des Ladens sie hat, deliveryEnabled,
+//                                          deliveryPausedUntil, pickupEnabled
+//   PUT  /api/intern/urlaub                { bis: 'JJJJ-MM-TT' | null } Urlaub setzen (von Hand geschlossen bis
+//                                          einschließlich bis, höchstens 60 Tage) oder beenden (zurück auf
+//                                          Automatik); gleiche Regeln wie PATCH /api/admin/status. Antwort wie
+//                                          GET /schalter
 //
 // Anmeldung: Authorization: Bearer <WERKZEUG_SCHLUESSEL>. Fehlt die Variable oder hat sie weniger
 // als 32 Zeichen, antwortet ALLES unter /api/intern/ mit 404 (abgeschaltet). Falscher oder
@@ -35,13 +43,15 @@
 // Sammlungen: werbeaktionen ({ _id: id, betreff, ueberschrift, text, knopf, code, gesendetAm,
 // empfaenger, gesendet, fehler, abmeldungen, status }), werbesperre ({ _id: 'aktion', bis, id }).
 //
-// Anschluss in server.js (Marker OPT:WERKZEUG), nach OPT:WERBUNG:
-//   require('./werkzeug-server')(app, { express, mongoose, Order, werbung: werbungDienst, FRONTEND });
+// Anschluss in server.js (Marker OPT:WERKZEUG), nach OPT:WERBUNG und nach dem Settings-Modell:
+//   require('./werkzeug-server')(app, { express, mongoose, Order, werbung: werbungDienst, FRONTEND, Settings, calcAutoMode });
+// Ohne Settings (älterer Anschluss) antworten /schalter und /urlaub mit 503.
 // Umgebungsvariablen: WERKZEUG_SCHLUESSEL (mind. 32 Zeichen), OWNER_EMAIL (Prüfadresse).
 const crypto = require('crypto');
 const W = require('./werbung');
 const Z = require('./zaehlung');
 const ZS = require('./zaehlung-server');
+const TR = require('./tagesreset');
 
 const AKTIONEN = 'werbeaktionen';
 const SPERRE = 'werbesperre';
@@ -61,6 +71,8 @@ const MELDUNG = {
   sperre: 'Höchstens eine Aktion je 24 Stunden. Die nächste ist ab {ab} möglich.',
   fehler: 'Interner Fehler',
   testFehler: 'Die Test-Mail konnte nicht gesendet werden.',
+  keineSchalter: 'Die Schalter sind an diesem Server nicht angeschlossen.',
+  bisFehlt: '"bis" fehlt: ein Datum JJJJ-MM-TT oder null (Urlaub beenden).',
 };
 
 /**
@@ -210,6 +222,33 @@ async function versandLauf({ speicher, senden, bauen, aktionId, empfaenger, paus
   return { gesendet, fehler };
 }
 
+/**
+ * Antwort von GET /api/intern/schalter (und PUT /urlaub) aus dem Settings-Eintrag.
+ * Liefer-/Abholschalter nur, wenn der Laden sie hat (felder).
+ */
+function schalterAntwort(s, felder, jetzt) {
+  const d = s || {};
+  const mode = s ? (d.mode || (d.isOpen === false ? 'geschlossen' : 'online')) : 'online';
+  const r = { mode, manualOverride: Boolean(d.manualOverride), isOpen: mode === 'online',
+              urlaubBis: d.urlaubBis || null, urlaubAktiv: TR.urlaubAktiv(d.urlaubBis, jetzt),
+              zurueckgesetztAm: d.zurueckgesetztAm || null };
+  if (felder.includes('deliveryEnabled')) r.deliveryEnabled = d.deliveryEnabled !== false;
+  if (felder.includes('deliveryPausedUntil')) r.deliveryPausedUntil = d.deliveryPausedUntil ? new Date(d.deliveryPausedUntil).toISOString() : null;
+  if (felder.includes('pickupEnabled')) r.pickupEnabled = d.pickupEnabled !== false;
+  return r;
+}
+
+/** Schalter auf MongoDB (Settings-Modell aus server.js, Eintrag 'restaurant') */
+function schalterSpeicher({ Settings, calcAutoMode }) {
+  if (!Settings) return null;
+  return {
+    felder: TR.schalterFelder(Settings.schema),
+    autoMode: () => calcAutoMode(),
+    lesen: () => Settings.findById('restaurant').lean(),
+    schreiben: update => Settings.findByIdAndUpdate('restaurant', update, { upsert: true, new: true }).lean(),
+  };
+}
+
 /** Speicher auf MongoDB */
 function mongoSpeicher({ mongoose, Order, werbung }) {
   const aktionen = () => mongoose.connection.collection(AKTIONEN);
@@ -258,8 +297,9 @@ function mongoSpeicher({ mongoose, Order, werbung }) {
 }
 
 module.exports = function werkzeugEinbauen(app, { express, mongoose, Order, werbung, FRONTEND, env = process.env,
-  speicher: speicherVorgabe, uhr = () => new Date(), pause = PAUSE_MS }) {
+  speicher: speicherVorgabe, uhr = () => new Date(), pause = PAUSE_MS, Settings, calcAutoMode, schalter: schalterVorgabe }) {
   const speicher = speicherVorgabe || mongoSpeicher({ mongoose, Order, werbung });
+  const schalter = schalterVorgabe || schalterSpeicher({ Settings, calcAutoMode });
   werbung.beiAbmeldung(aktionId => speicher.abmeldungZaehlen(aktionId));
 
   // Nach einem Neustart: ein unfertiger Versand bleibt abgebrochen (keine Fortsetzung von selbst)
@@ -355,6 +395,27 @@ module.exports = function werkzeugEinbauen(app, { express, mongoose, Order, werb
     }
   });
 
+  // Hand-Schalter und Urlaub (tagesreset.js)
+  router.get('/schalter', async (req, res) => {
+    if (!schalter) return antwort(res, 503, { message: MELDUNG.keineSchalter });
+    try { antwort(res, 200, schalterAntwort(await schalter.lesen(), schalter.felder, uhr())); }
+    catch (e) { console.error('Werkzeug: Schalter:', e.message); antwort(res, 500, { message: MELDUNG.fehler }); }
+  });
+
+  router.put('/urlaub', async (req, res) => {
+    if (!schalter) return antwort(res, 503, { message: MELDUNG.keineSchalter });
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    if (body.bis === undefined) return antwort(res, 400, { message: MELDUNG.bisFehlt });
+    const jetzt = uhr();
+    const u = TR.urlaubUpdate(body.bis, { zeit: jetzt, autoMode: schalter.autoMode() });
+    if (!u.ok) return antwort(res, 400, { message: u.meldung });
+    try {
+      const s = await schalter.schreiben(u.update);
+      console.log(u.update.urlaubBis ? `🏖️  Werkzeug: Urlaub bis ${u.update.urlaubBis} gesetzt` : '🏖️  Werkzeug: Urlaub beendet, Laden auf Automatik');
+      antwort(res, 200, schalterAntwort(s, schalter.felder, jetzt));
+    } catch (e) { console.error('Werkzeug: Urlaub:', e.message); antwort(res, 500, { message: MELDUNG.fehler }); }
+  });
+
   router.use((req, res) => antwort(res, 404, { message: MELDUNG.aus }));
   app.use('/api/intern', router);
   // Kaputtes JSON im Rumpf: auch hier erst der Schlüssel, dann eine JSON-Antwort
@@ -374,6 +435,8 @@ module.exports.bestellLink = bestellLink;
 module.exports.aktionsNachricht = aktionsNachricht;
 module.exports.versandLauf = versandLauf;
 module.exports.mongoSpeicher = mongoSpeicher;
+module.exports.schalterAntwort = schalterAntwort;
+module.exports.schalterSpeicher = schalterSpeicher;
 module.exports.GRENZEN = GRENZEN;
 module.exports.MIN_SCHLUESSEL = MIN_SCHLUESSEL;
 module.exports.PAUSE_MS = PAUSE_MS;

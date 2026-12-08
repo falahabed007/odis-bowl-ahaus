@@ -12,6 +12,7 @@ const { webBestellungAusRequest } = require('./bestellung');
 const { kundenIdAusKopf } = require('./kundenkonto');
 const Zeiten     = require('./oeffnungszeiten');
 const Vorbestellung = require('./vorbestellung');
+const Tagesreset = require('./tagesreset');   // TAGESRESET – nachts alles auf Automatik, Urlaub
 const { kasseAnmerkung } = require('./kasse');
 const Ust        = require('./umsatzsteuer');
 const autoAnnahme = require('./auto-annahme');
@@ -260,8 +261,16 @@ const settingsSchema = new mongoose.Schema({
   // Befristete Pause, läuft von selbst ab: ausgewertet beim Lesen, kein Cron nötig
   deliveryPausedUntil: { type: Date, default: null },
   pickupEnabled:       { type: Boolean, default: true },  // false = keine Abholung
+  // TAGESRESET – Betriebstag des letzten nächtlichen Zurücksetzens (JJJJ-MM-TT) und
+  // Urlaub „geschlossen bis“ (letzter geschlossener Tag einschließlich), tagesreset.js
+  zurueckgesetztAm:    { type: String, default: null },
+  urlaubBis:           { type: String, default: null },
 });
 const Settings = mongoose.model('Settings', settingsSchema);
+// TAGESRESET – Liefer-/Abholschalter, die dieser Laden hat, und ihre Vorgabe (die
+// Standardwerte oben: Ahaus bietet regulär Lieferung und Abholung an) – aus dem Schema
+const TAGESRESET_FELDER = Tagesreset.schalterFelder(settingsSchema);
+const TAGESRESET_VORGABEN = Tagesreset.schalterVorgaben(settingsSchema);
 
 const userSchema = new mongoose.Schema({
   email:    { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -467,8 +476,8 @@ require('./zaehlung-server')(app, { express, mongoose, auth, Order });
 const werbungDienst = require('./werbung-server')(app, { express, mongoose, getResend, FRONTEND });
 
 // OPT:WERKZEUG – interne Schnittstelle für das Auswertungs-Werkzeug (werkzeug-server.js):
-// /api/intern/uebersicht, /aktionen, /aktion/test, /aktion/senden hinter WERKZEUG_SCHLUESSEL
-require('./werkzeug-server')(app, { express, mongoose, Order, werbung: werbungDienst, FRONTEND });
+// /api/intern/uebersicht, /aktionen, /aktion/test, /aktion/senden, /schalter, /urlaub hinter WERKZEUG_SCHLUESSEL
+require('./werkzeug-server')(app, { express, mongoose, Order, werbung: werbungDienst, FRONTEND, Settings, calcAutoMode });   // TAGESRESET: Settings, calcAutoMode
 
 // ═══════════════════════════════════════════════════════════════
 // PUBLIC ROUTES
@@ -554,6 +563,7 @@ app.get('/api/config', async (req, res) => {
 // mode/isOpen wie bisher (gespeicherter Wert). Neu: bestellbar und vorbestellung -
 // die Seite zeigt den Geschlossen-Banner nur, wenn auch keine Vorbestellung geht.
 // lieferung/abholung: die Schalter der Kasse - die Seite sperrt danach den Umschalter.
+// TAGESRESET – urlaubBis nur, solange der Urlaub gilt (sonst null): „Betriebsferien bis …“
 app.get('/api/status', async (req, res) => {
   const z = await bestellZustandLesen(new Date());
   const zustand = { bestellbar: z.bestellbar, vorbestellung: z.vorbestellung, manuell: z.manuell,
@@ -561,8 +571,9 @@ app.get('/api/status', async (req, res) => {
   try {
     const s = await Settings.findById('restaurant');
     const mode = s ? (s.mode || (s.isOpen ? 'online' : 'geschlossen')) : 'online';
-    res.json({ mode, isOpen: mode === 'online', ...zustand });
-  } catch(e) { res.json({ mode: 'online', isOpen: true, ...zustand }); }
+    const urlaubBis = s && Tagesreset.urlaubAktiv(s.urlaubBis, new Date()) ? s.urlaubBis : null;
+    res.json({ mode, isOpen: mode === 'online', ...zustand, urlaubBis });
+  } catch(e) { res.json({ mode: 'online', isOpen: true, ...zustand, urlaubBis: null }); }
 });
 
 // ── Wählbare Zeiten für Vorbestellungen (öffentlich) ─────────────
@@ -608,13 +619,20 @@ app.patch('/api/admin/status', auth, async (req, res) => {
     if (manualOverride === false && mode === undefined) {
       update.mode = calcAutoMode();
     }
+    // TAGESRESET – Urlaub: {"urlaubBis":"JJJJ-MM-TT"} schließt von Hand bis einschließlich
+    // diesem Tag, null oder '' beendet ihn. mode/manualOverride ohne urlaubBis = Handeingriff,
+    // ein laufender Urlaub endet. Steht nach den Feldern oben und hat Vorrang vor ihnen.
+    const urlaub = Tagesreset.statusUrlaub(req.body, { zeit: new Date(), autoMode: calcAutoMode() });
+    if (!urlaub.ok) return res.status(400).json({ message: urlaub.meldung });
+    Object.assign(update, urlaub.update);
     // Nur wenn sich der Modus ändert: Ein reiner Liefer- oder Abholschalter kommt
     // ohne mode und hätte isOpen sonst auf false gesetzt.
     if (update.mode !== undefined) update.isOpen = update.mode === 'online';
     const s = await Settings.findByIdAndUpdate('restaurant', update, { upsert: true, new: true });
     const icons = { online:'✅ ONLINE', geschlossen:'❌ GESCHLOSSEN', neutral:'⚪ NEUTRAL' };
-    console.log(`🏪 Restaurant: ${icons[s.mode]} | Manuell: ${s.manualOverride}`);
-    res.json({ mode: s.mode, manualOverride: s.manualOverride, isOpen: s.isOpen, ...Vorbestellung.schalterStand(s) });
+    console.log(`🏪 Restaurant: ${icons[s.mode]} | Manuell: ${s.manualOverride}${s.urlaubBis ? ` | Urlaub bis ${s.urlaubBis}` : ''}`);
+    res.json({ mode: s.mode, manualOverride: s.manualOverride, isOpen: s.isOpen, ...Vorbestellung.schalterStand(s),
+               urlaubBis: s.urlaubBis || null });   // TAGESRESET
   } catch(e) { res.status(500).json({ message: 'Fehler' }); }
 });
 
@@ -624,7 +642,8 @@ app.get('/api/admin/status', auth, async (req, res) => {
     const s = await Settings.findById('restaurant');
     const mode = s ? (s.mode || (s.isOpen ? 'online' : 'geschlossen')) : 'online';
     // Mit deliveryEnabled/pickupEnabled zeigt die Kassen-App ihre beiden Schalter
-    res.json({ mode, manualOverride: s ? s.manualOverride : false, isOpen: mode === 'online', ...Vorbestellung.schalterStand(s) });
+    res.json({ mode, manualOverride: s ? s.manualOverride : false, isOpen: mode === 'online', ...Vorbestellung.schalterStand(s),
+               urlaubBis: (s && s.urlaubBis) || null });   // TAGESRESET
   } catch(e) { res.status(500).json({ mode: 'online', manualOverride: false }); }
 });
 
@@ -1688,9 +1707,32 @@ function calcAutoMode() {
   return Zeiten.modusAusUhrzeit(new Date());
 }
 
+// TAGESRESET – nachts um 04:00 Uhr (Betriebstag, tagesreset.js) alle Hand-Schalter
+// zurück auf Automatik, Urlaub bleibt. Läuft in diesem Minuten-Cron statt in einem
+// eigenen: Ein verpasster Termin (Server gerade im Deploy) wird so in der nächsten
+// Minute nachgeholt. Erster Lauf nach dem Deploy merkt nur den Betriebstag. Der Stand
+// steht in der Datenbank (zurueckgesetztAm): Ein Neustart setzt nicht doppelt zurück.
+// Gibt true zurück, wenn zurückgesetzt wurde (dann ist der Modus schon geschrieben).
+async function tagesresetPruefen(s, jetzt) {
+  const r = await Tagesreset.lauf({
+    einstellungen: s, zeit: jetzt, autoMode: calcAutoMode(), felder: TAGESRESET_FELDER, vorgaben: TAGESRESET_VORGABEN,
+    speicher: {
+      merken: tag => Settings.findByIdAndUpdate('restaurant', { zurueckgesetztAm: tag }, { upsert: true }),
+      // Nur wenn kein anderer Lauf (zweite Instanz) schon zurückgesetzt hat
+      zuruecksetzen: (alterTag, update) => Settings.findOneAndUpdate({ _id: 'restaurant', zurueckgesetztAm: alterTag }, update, { new: true }),
+    },
+  });
+  if (r.was !== 'reset') return false;
+  if (r.geschrieben) console.log(`🌙 Tagesreset ${r.update.zurueckgesetztAm}: alles auf Automatik (${r.update.mode}) – ${Tagesreset.resetBericht(s, TAGESRESET_FELDER, jetzt, TAGESRESET_VORGABEN)}`);
+  return true;
+}
+
 cron.schedule('* * * * *', async () => {
   try {
     const s = await Settings.findById('restaurant');
+    // TAGESRESET – vor der manualOverride-Prüfung; ein Fehler hier hält den Auto-Status nicht auf
+    try { if (await tagesresetPruefen(s, new Date())) return; }
+    catch (e) { console.error('Tagesreset Fehler:', e); }
     if (s && s.manualOverride) return; // Manuell gesetzt – nicht überschreiben
     const autoMode = calcAutoMode();
     await Settings.findByIdAndUpdate('restaurant',

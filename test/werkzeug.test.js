@@ -232,7 +232,7 @@ test('Versand: gedrosselt (Pause zwischen den Mails)', async () => {
 });
 
 // ─── Routen mit echtem Express, ohne Datenbank ──────────────────────────────
-async function server({ env, mailweg = true }) {
+async function server({ env, mailweg = true, schalter }) {
   let jetzt = new Date('2026-12-06T17:00:00Z');
   const uhr = () => jetzt;
   const sp = speicherImSpeicher(uhr);
@@ -241,7 +241,7 @@ async function server({ env, mailweg = true }) {
   const werbung = { ...WERBUNG, mailwegDa: () => mailweg, senden: async n => { post.push(n); return { ok: true }; }, beiAbmeldung: fn => { abmeldung = fn; } };
   const app = express();
   app.use(express.json());
-  K(app, { express, mongoose: null, Order: null, werbung, FRONTEND: 'https://odis-ahaus.com', env, speicher: sp, uhr, pause: 0 });
+  K(app, { express, mongoose: null, Order: null, werbung, FRONTEND: 'https://odis-ahaus.com', env, speicher: sp, uhr, pause: 0, schalter });
   const s = await new Promise(r => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
   const basis = `http://127.0.0.1:${s.address().port}/api/intern`;
   async function rufe(pfad, { methode = 'GET', rumpf, schluessel = SCHLUESSEL, roh } = {}) {
@@ -251,14 +251,15 @@ async function server({ env, mailweg = true }) {
     return { status: r.status, d: await r.json(), kopf: r.headers };
   }
   const warten = () => new Promise(r => setTimeout(r, 30));
-  return { s, sp, post, rufe, warten, weiter: h => { jetzt = new Date(jetzt.getTime() + h * 3600 * 1000); }, abmeldung: () => abmeldung };
+  return { s, sp, post, rufe, warten, weiter: h => { jetzt = new Date(jetzt.getTime() + h * 3600 * 1000); }, abmeldung: () => abmeldung,
+           stellen: iso => { jetzt = new Date(iso); } };
 }
 
 test('Routen: ohne oder mit zu kurzer Variable ist alles unter /api/intern/ 404', async () => {
   for (const env of [{}, { WERKZEUG_SCHLUESSEL: 'k'.repeat(31) }]) {
     const t = await server({ env });
     try {
-      for (const [pfad, methode] of [['/uebersicht', 'GET'], ['/aktionen', 'GET'], ['/aktion/test', 'POST'], ['/aktion/senden', 'POST'], ['/gibt-es-nicht', 'GET']]) {
+      for (const [pfad, methode] of [['/uebersicht', 'GET'], ['/aktionen', 'GET'], ['/aktion/test', 'POST'], ['/aktion/senden', 'POST'], ['/schalter', 'GET'], ['/urlaub', 'PUT'], ['/gibt-es-nicht', 'GET']]) {
         const r = await t.rufe(pfad, { methode, rumpf: GUT, schluessel: env.WERKZEUG_SCHLUESSEL || SCHLUESSEL });
         assert.equal(r.status, 404, pfad);
         assert.equal(r.kopf.get('cache-control'), 'no-store');
@@ -360,8 +361,82 @@ test('aktion/senden: nur an Bestätigte, gleiche id → 409 ohne Versand, Sperre
 
 test('Anschlussstellen: server.js und Pages', () => {
   const server = fs.readFileSync(path.join(wurzel, 'server.js'), 'utf8');
-  assert.match(server, /\/\/ OPT:WERKZEUG[^\n]*\n[^\n]*\nrequire\('\.\/werkzeug-server'\)\(app, \{ express, mongoose, Order, werbung: werbungDienst, FRONTEND \}\);/);
+  assert.match(server, /\/\/ OPT:WERKZEUG[^\n]*\n[^\n]*\nrequire\('\.\/werkzeug-server'\)\(app, \{ express, mongoose, Order, werbung: werbungDienst, FRONTEND, Settings, calcAutoMode \}\);/);
   assert.ok(server.indexOf("require('./werbung-server')") < server.indexOf("require('./werkzeug-server')"));
+  // TAGESRESET: Settings muss vor dem Anschluss definiert sein (calcAutoMode ist eine Funktionsdeklaration)
+  assert.ok(server.indexOf("const Settings = mongoose.model('Settings'") < server.indexOf("require('./werkzeug-server')"));
+  assert.match(server, /\nfunction calcAutoMode\(\)/);
   // CORS bleibt wie es war: keine Freigabe für fremde Browser-Ursprünge
   assert.doesNotMatch(server, /Access-Control-Allow-Origin|origin:\s*['"]\*['"]/);
+});
+
+// ─── Hand-Schalter und Urlaub (tagesreset.js) ───────────────────────────────
+// Schalter-Speicher im Arbeitsspeicher, wie schalterSpeicher() ihn auf MongoDB baut
+function schalterImSpeicher(felder, start = {}) {
+  const sp = { doc: { mode: 'online', manualOverride: false, isOpen: true, urlaubBis: null, zurueckgesetztAm: '2026-12-06', ...start }, auto: 'online' };
+  sp.felder = felder;
+  sp.autoMode = () => sp.auto;
+  sp.lesen = async () => ({ ...sp.doc });
+  sp.schreiben = async u => { Object.assign(sp.doc, u); return { ...sp.doc }; };
+  return sp;
+}
+
+test('schalter/urlaub: ohne Schlüssel 401, ohne angeschlossene Schalter 503', async () => {
+  const t = await server({ env: { WERKZEUG_SCHLUESSEL: SCHLUESSEL } });
+  try {
+    assert.equal((await t.rufe('/schalter', { schluessel: null })).status, 401);
+    assert.equal((await t.rufe('/urlaub', { methode: 'PUT', rumpf: { bis: null }, schluessel: 'x'.repeat(40) })).status, 401);
+    const r = await t.rufe('/schalter');
+    assert.equal(r.status, 503);
+    assert.equal(r.kopf.get('cache-control'), 'no-store');
+    assert.equal((await t.rufe('/urlaub', { methode: 'PUT', rumpf: { bis: null } })).status, 503);
+  } finally { t.s.close(); }
+});
+
+test('schalter: Stand mit Liefer-/Abholschaltern; Laden ohne diese Felder bekommt sie nicht', async () => {
+  const mit = schalterImSpeicher(['deliveryEnabled', 'deliveryPausedUntil', 'pickupEnabled'],
+    { manualOverride: true, mode: 'geschlossen', isOpen: false, deliveryEnabled: false, deliveryPausedUntil: new Date('2026-12-06T18:00:00Z') });
+  const t = await server({ env: { WERKZEUG_SCHLUESSEL: SCHLUESSEL }, schalter: mit });
+  try {
+    const r = await t.rufe('/schalter');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.d, { mode: 'geschlossen', manualOverride: true, isOpen: false, urlaubBis: null, urlaubAktiv: false,
+      zurueckgesetztAm: '2026-12-06', deliveryEnabled: false, deliveryPausedUntil: '2026-12-06T18:00:00.000Z', pickupEnabled: true });
+  } finally { t.s.close(); }
+  const ohne = await server({ env: { WERKZEUG_SCHLUESSEL: SCHLUESSEL }, schalter: schalterImSpeicher([]) });
+  try {
+    const r = await ohne.rufe('/schalter');
+    assert.deepEqual(Object.keys(r.d).sort(), ['isOpen', 'manualOverride', 'mode', 'urlaubAktiv', 'urlaubBis', 'zurueckgesetztAm']);
+  } finally { ohne.s.close(); }
+});
+
+test('urlaub: setzen schließt von Hand, beenden geht auf Automatik, falsche Eingabe 400', async () => {
+  const sp = schalterImSpeicher(['deliveryEnabled', 'deliveryPausedUntil', 'pickupEnabled']);
+  const t = await server({ env: { WERKZEUG_SCHLUESSEL: SCHLUESSEL }, schalter: sp });   // Uhr: 06.12.2026, 18:00 Uhr
+  try {
+    const gesetzt = await t.rufe('/urlaub', { methode: 'PUT', rumpf: { bis: '2026-12-27' } });
+    assert.equal(gesetzt.status, 200);
+    assert.equal(gesetzt.kopf.get('cache-control'), 'no-store');
+    assert.deepEqual([gesetzt.d.urlaubBis, gesetzt.d.urlaubAktiv, gesetzt.d.manualOverride, gesetzt.d.mode, gesetzt.d.isOpen],
+                     ['2026-12-27', true, true, 'geschlossen', false]);
+    assert.deepEqual((await t.rufe('/schalter')).d.urlaubBis, '2026-12-27');
+    for (const [rumpf, m] of [[{}, /"bis" fehlt/], [{ bis: '27.12.2026' }, /JJJJ-MM-TT/], [{ bis: '2026-12-05' }, /Vergangenheit/],
+                              [{ bis: '2027-02-05' }, /60 Tage/], [{ bis: 5 }, /JJJJ-MM-TT/]]) {
+      const r = await t.rufe('/urlaub', { methode: 'PUT', rumpf });
+      assert.equal(r.status, 400, JSON.stringify(rumpf));
+      assert.match(r.d.message, m);
+    }
+    assert.equal(sp.doc.urlaubBis, '2026-12-27', 'falsche Eingabe ändert nichts');
+    assert.equal((await t.rufe('/urlaub', { methode: 'PUT', roh: '{kaputt' })).status, 400);
+    sp.auto = 'online';
+    const beendet = await t.rufe('/urlaub', { methode: 'PUT', rumpf: { bis: null } });
+    assert.equal(beendet.status, 200);
+    assert.deepEqual([beendet.d.urlaubBis, beendet.d.urlaubAktiv, beendet.d.manualOverride, beendet.d.mode, beendet.d.isOpen],
+                     [null, false, false, 'online', true]);
+    // Am Tag nach urlaubBis meldet /schalter den Urlaub nicht mehr als aktiv (bis der Reset ihn löscht)
+    await t.rufe('/urlaub', { methode: 'PUT', rumpf: { bis: '2026-12-06' } });
+    assert.equal((await t.rufe('/schalter')).d.urlaubAktiv, true);
+    t.stellen('2026-12-06T23:00:00Z');   // 00:00 Uhr am 07.12.
+    assert.equal((await t.rufe('/schalter')).d.urlaubAktiv, false);
+  } finally { t.s.close(); }
 });

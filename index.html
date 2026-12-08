@@ -6128,8 +6128,9 @@ body.modal-open {
       : mode === 'abholung-aus'
       ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Abholung ist gerade nicht möglich – wir liefern.</span>'
       : mode === 'manuell'
-      // Laden hat an der Kasse von Hand geschlossen (z. B. Urlaub): auch keine Vorbestellung
-      ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Online-Bestellungen sind gerade nicht möglich.</span>'
+      // Laden hat an der Kasse von Hand geschlossen (z. B. Urlaub): auch keine Vorbestellung.
+      // zusatz hier: „Betriebsferien bis TT.MM.JJJJ.“ (nur aus Ziffern gebaut, siehe unten)
+      ? '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Online-Bestellungen sind gerade nicht möglich.' + (zusatz ? ' ' + zusatz : '') + '</span>'
       : '<span class="odis-zu-punkt" aria-hidden="true"></span><span>Das Restaurant ist aktuell geschlossen – Bestellungen sind nicht möglich.<a href="#info">Öffnungszeiten</a></span>';
     document.body.prepend(banner);
     document.body.style.paddingTop = '52px';
@@ -6280,7 +6281,10 @@ body.modal-open {
         // "Das Restaurant ist aktuell geschlossen", obwohl es offen ist)
         const beideAus = !lieferungAn && !abholungAn;
         const art = neu && (statusData.manuell || beideAus) ? 'manuell' : 'geschlossen';
-        showClosedBanner(art);
+        // Urlaub (Tagesreset, 08.12.2026): /api/status liefert urlaubBis (JJJJ-MM-TT), solange er gilt
+        const ub = /^(\d{4})-(\d{2})-(\d{2})$/.exec(statusData.urlaubBis || '');
+        const ferien = art === 'manuell' && ub ? 'Betriebsferien bis ' + ub[3] + '.' + ub[2] + '.' + ub[1] + '.' : '';
+        showClosedBanner(art, ferien);
         blockPopups(art);
       }
     } catch(e) {
