@@ -9,7 +9,12 @@
 //                                          08.12.2026 zusätzlich bestellungen.quellen =
 //                                          { <gruppe>: { anzahl, umsatz } } aus dem Feld herkunft
 //                                          der Bestellungen (ohne Feld: "unbekannt"), nur Gruppen
-//                                          mit mindestens einer Bestellung
+//                                          mit mindestens einer Bestellung; seit 09.12.2026
+//                                          zusätzlich ablauf (Absprung-Analyse Stufe 1,
+//                                          ablauf-server.js): Bestellversuche, Ablehnungen je
+//                                          Grund, Bestellungen nach Zahlweg und Lieferart. Ist
+//                                          ablauf nicht lesbar, fehlt nur dieses Feld (Log), die
+//                                          übrigen Felder kommen unverändert
 //   GET  /api/intern/aktionen              Aktions-Mails, neueste zuerst, höchstens 100
 //   POST /api/intern/aktion/test           genau eine Mail an OWNER_EMAIL (nie eine andere)
 //   POST /api/intern/aktion/senden         Aktion an alle bestätigten Einwilligungen, im Hintergrund
@@ -52,6 +57,7 @@ const W = require('./werbung');
 const Z = require('./zaehlung');
 const ZS = require('./zaehlung-server');
 const TR = require('./tagesreset');
+const AB = require('./ablauf-server');   // OPT:ABLAUF
 
 const AKTIONEN = 'werbeaktionen';
 const SPERRE = 'werbesperre';
@@ -136,8 +142,9 @@ const anteil = (teil, ganz) => (ganz > 0 ? Math.round((teil / ganz) * 10000) / 1
  *   auswertung   Z.auswerten(tage, von, bis, anzahl)
  *   bestellungen [{ createdAt, total, herkunft? }] echte Web-Bestellungen im Zeitraum
  *   werbung      { bestaetigt, offen, abgemeldet }
+ *   ablauf       AB.ablaufBauen(…) oder undefined (dann fehlt das Feld)
  */
-function uebersichtBauen({ laden, seite, auswertung, bestellungen, werbung }) {
+function uebersichtBauen({ laden, seite, auswertung, bestellungen, werbung, ablauf }) {
   const jeTag = new Map();
   const jeQuelle = new Map();   // OPT:ZAEHLUNG – Bestellungen und Umsatz (Cent) je Herkunft
   let umsatzCent = 0;
@@ -166,6 +173,7 @@ function uebersichtBauen({ laden, seite, auswertung, bestellungen, werbung }) {
     quoten: { warenkorb: anteil(a.summe.warenkorb, a.summe.besuch), formular: anteil(a.summe.formular, a.summe.besuch),
               bestellung: anteil(anzahl, a.summe.besuch) },
     werbung: { bestaetigt: werbung.bestaetigt || 0, offen: werbung.offen || 0, abgemeldet: werbung.abgemeldet || 0 },
+    ...(ablauf !== undefined ? { ablauf } : {}),   // OPT:ABLAUF
   };
 }
 
@@ -263,6 +271,7 @@ function mongoSpeicher({ mongoose, Order, werbung }) {
     besucherTage: z => ZS.tageLesen(mongoose, z),
     bestellungenIm: z => Order.find({ ...ZS.ECHTE_WEB_BESTELLUNG, createdAt: { $gte: z.start, $lt: z.ende } }).select('createdAt total +herkunft').lean(),
     werbeZahlen: jetzt => werbung.speicher.zahlen(jetzt),
+    ablauf: (z, jetzt) => AB.lesen({ mongoose, Order, z, jetzt }),   // OPT:ABLAUF – nur lesend
     liste: () => aktionen().find({}).sort({ gesendetAm: -1 }).limit(100).toArray(),
     gibtEs: async id => Boolean(await aktionen().findOne({ _id: id }, { projection: { _id: 1 } })),
     async sperreNehmen(id, jetzt) {
@@ -330,9 +339,13 @@ module.exports = function werkzeugEinbauen(app, { express, mongoose, Order, werb
     const z = ZS.zeitraum(req.query || {}, Z.tagesSchluessel(uhr()));
     if (z.fehler) return antwort(res, 400, { message: z.fehler });
     try {
-      const [tage, bestellungen, zahlen] = await Promise.all([speicher.besucherTage(z), speicher.bestellungenIm(z), speicher.werbeZahlen(uhr())]);
+      // OPT:ABLAUF – ein Fehler hier kostet nur das Feld ablauf, nie die übrige Übersicht
+      const ablaufLesen = typeof speicher.ablauf === 'function'
+        ? Promise.resolve().then(() => speicher.ablauf(z, uhr())).catch(e => { console.error('Werkzeug: Ablauf:', e.message); return undefined; })
+        : Promise.resolve(undefined);
+      const [tage, bestellungen, zahlen, ablauf] = await Promise.all([speicher.besucherTage(z), speicher.bestellungenIm(z), speicher.werbeZahlen(uhr()), ablaufLesen]);
       const auswertung = Z.auswerten(tage, z.von, z.bis, bestellungen.length);
-      antwort(res, 200, uebersichtBauen({ laden: werbung.laden, seite: FRONTEND, auswertung, bestellungen, werbung: zahlen }));
+      antwort(res, 200, uebersichtBauen({ laden: werbung.laden, seite: FRONTEND, auswertung, bestellungen, werbung: zahlen, ablauf }));
     } catch (e) {
       console.error('Werkzeug: Übersicht:', e.message);
       antwort(res, 500, { message: MELDUNG.fehler });

@@ -470,6 +470,10 @@ app.post('/api/account/reorder/:orderId', customerAuth, async (req, res) => {
 // POST /api/zaehlen (Tagessummen) und GET /api/admin/besucher (Auswertung)
 require('./zaehlung-server')(app, { express, mongoose, auth, Order });
 
+// OPT:ABLAUF – Absprung-Analyse (ablauf-server.js): zählt je Tag die Aufrufe der drei Bestellwege
+// (bar, Stripe, PayPal) und die Ablehnungen nach Grund, erst nach der Antwort, ohne await
+app.use(require('./ablauf-server').zaehler({ mongoose }));
+
 // OPT:WERBUNG – Angebote per E-Mail mit Bestätigungs-Mail (werbung-server.js):
 // GET/POST /api/werbung/bestaetigen, GET/POST /api/werbung/abmelden; nachBestellung(order) unten
 // (Bar, Stripe und PayPal – jeweils erst, wenn bar bestellt oder online bezahlt ist)

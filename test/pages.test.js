@@ -71,7 +71,7 @@ test('Servercode, Daten, Rechtstext-Quellen, Skripte und Tests sind nicht öffen
   const verboten = ['server.js', 'package.json', 'package-lock.json', 'stammdaten.json', 'HERKUNFT.txt', 'env-example.txt',
     'bestellung.js', 'kasse.js', 'kundenkonto.js', 'auto-annahme.js', 'oeffnungszeiten.js', 'vorbestellung.js',
     'printnode-helper.js', 'stripe-direkt.js', 'paypal-direkt.js', 'umsatzsteuer.js', 'berichte-pdf.js', 'lieferung.js',
-    'zaehlung-server.js', 'seo-einsetzen.js', 'app-symbole.py', 'werbung-server.js', 'werkzeug-server.js', 'bestellmails.js', 'tagesreset.js',
+    'zaehlung-server.js', 'ablauf-server.js', 'seo-einsetzen.js', 'app-symbole.py', 'werbung-server.js', 'werkzeug-server.js', 'bestellmails.js', 'tagesreset.js',
     'Menue', 'recht', 'test', 'liefergebiet', 'node_modules', '.github', '.git', '.env', '.'];
   for (const v of verboten) assert.ok(!alles.includes(v), `${v} darf nicht auf die Liste`);
   // In den veröffentlichten Ordnern bleiben nur Bilder, Stile und Schriften (QUELLEN.md, sorten.py fliegen raus)
